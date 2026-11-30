@@ -7,13 +7,13 @@
 
 import {
     MODULE_ID,
-    isEnabled,
     addListenerAll,
     attachIconFallback,
     getFilePickerClass,
     formatLocalized,
     notifyOperationFailed,
 } from "./apparition-fix.mjs";
+import { isRuntimeSupported } from "./system-compat.mjs";
 import { loadAvailableApparitions } from "./manage-apparitions.mjs";
 import {
     loadAllWanderingFeats,
@@ -322,6 +322,8 @@ class WanderingFeatEditorApp extends apps.HandlebarsApplicationMixin(apps.Applic
 /* -------------------------------------------- */
 
 Hooks.once("init", () => {
+    if (!isRuntimeSupported()) return;
+
     // The GM's changes to the lists of suitable apparitions of the system's wandering feats.
     game.settings.register(MODULE_ID, "wanderingFeatRules", { scope: "world", config: false, type: Object, default: {} });
 
@@ -336,7 +338,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", () => {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
+    if (!isRuntimeSupported()) return;
 
     const openWanderingRequirements = () => {
         if (!game.user.isGM) {

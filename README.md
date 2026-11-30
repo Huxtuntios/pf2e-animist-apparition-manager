@@ -1,5 +1,7 @@
 # Pf2e Animist Apparition Manager
 
+**1.3.5:** adds SF2e 1.7.2 compatibility through the official Pathfinder Anachronism 2.5.2 module, including system-aware pack/source resolution, SF2e grant flags, shared hooks and automated regression coverage. Standalone PF2e behavior is unchanged, and PF2e Dailies / PF2e Avatars remain available in both systems. [Notes](docs/UPDATE-1.3.5.md).
+
 **1.3.4:** random apparition binding now follows the active search and current bond state; custom apparitions preserve original focus Spell UUIDs and can select an existing focus Spell without duplicating or modifying its source document.
 
 **1.3.3:** smaller manager typography: 14 px body, 15 px apparition names, 12 px labels; 44 px click targets preserved. Sheet colors, primary highlights and mechanics are unchanged. [Notes (Russian)](docs/UPDATE-1.3.3.ru.md).
@@ -12,30 +14,30 @@
 
 **1.2.0:** separate class/archetype casting, informational attunement count (no cap enforcement), exact Wandering feat levels, corrected Relinquish Control choice, real signature spell data and Spirit Familiar linkage. See [update notes (Russian)](docs/UPDATE-1.2.0.ru.md). Back up your world before upgrading; legacy managed archetype casting is converted to prepared casting.
 
-
 [Русская версия](README.ru.md)
 
-A standalone manager for the **Pathfinder 2e Animist** in **Foundry VTT 14**. Bond apparitions, keep their spells, Vessels and Lore skills in order, choose the primary apparitions, and let the focus pool and the nightly cleanup follow along - all from the character sheet and one management window, without **PF2e Dailies**.
+A standalone manager for the **Pathfinder 2e Animist** and for the **Anachronism Animist in Starfinder Second Edition (SF2e)**, in **Foundry VTT 14**. Bond apparitions, keep their spells, Vessels and Lore skills in order, choose the primary apparitions, and let the focus pool and the nightly cleanup follow along - all from the character sheet and one management window, without requiring **PF2e Dailies**.
 
-It can sit next to PF2e Dailies (only Dailies' own Animist daily is switched off for the characters this module handles) and it works with **PF2e Avatars**.
+It can sit next to PF2e Dailies (only Dailies' own Animist daily is switched off for the characters this module handles) and it works with **PF2e Avatars** in both PF2e and SF2e worlds.
 
 > Report bugs and requests on the [issue tracker](https://github.com/Huxtuntios/pf2e-animist-apparition-manager/issues).
 
 ## Requirements
 
-|          | Module               | Notes                                                                                                        |
-| -------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Required | Foundry VTT 13 or 14 | Built for 14                                                                                                 |
-| Required | Pathfinder 2e system | 8.6 or newer grants apparition Lore skills through Rule Elements; older versions use Lore items              |
-| Optional | PF2e Dailies         | Stays usable for everything else; only its Animist and Wandering Feats dailies are switched off for Animists |
-| Optional | PF2e Avatars         | The Avatar spell offers the forms of the primary apparitions                                                 |
+|          | Module                         | Notes                                                                                               |
+| -------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Required | Foundry VTT 13 or 14           | Built for 14; the SF2e path requires Foundry 14.371                                                 |
+| Required | Pathfinder 2e system           | 6 or newer; 8.6+ grants apparition Lore skills through Rule Elements, older versions use Lore items |
+| Required | SF2e 1.7.2 + Anachronism 2.5.2 | Alternative to PF2e; the official `pf2e-anachronism` module must be installed and active            |
+| Optional | PF2e Dailies                   | PF2e and SF2e; only its Animist and Wandering Feats dailies are switched off for handled characters |
+| Optional | PF2e Avatars                   | PF2e and SF2e; the Avatar spell offers the forms of the primary apparitions                         |
 
 ## Install
 
 1. In Foundry's **Add-on Modules → Install Module**, paste the manifest URL:
    `https://github.com/Huxtuntios/pf2e-animist-apparition-manager/releases/latest/download/module.json`
    For a specific version, use the manifest attached to that version on the [releases page](https://github.com/Huxtuntios/pf2e-animist-apparition-manager/releases).
-2. Enable **Pf2e Animist Apparition Manager** in your world.
+2. Enable **Pf2e Animist Apparition Manager** in your world. In SF2e, install and enable the official **Pathfinder Anachronism** module first; without it the manager shows an explanation and does not run incompatible logic.
 3. Open an Animist's character sheet, go to the **Spellcasting** tab and press **Manage Animist Abilities** at the top.
 4. Bond apparitions with the **chain icon** (Bond), or with **Bond a random apparition** next to the search field.
 
@@ -60,7 +62,7 @@ The module id is `pf2e-dailies-apparition-fix`; settings, flags and the API live
 
 ### Wandering Feats
 
-For an Animist, or any character with a wandering feat, the window lists each wandering feat with **every animist wandering class feat of the level it was taken at or lower**: a feat taken at 14 can become a level 2, 6, 12 or 14 one. Choices come from the PF2e feats pack, the `pf2e-anachronism` pack and world feats; a feat the character already has is not offered again. Nonstandard feats use their actual level, without rounding to 6/12/16.
+For an Animist, or any character with a wandering feat, the window lists each wandering feat with **every animist wandering class feat of the level it was taken at or lower**: a feat taken at 14 can become a level 2, 6, 12 or 14 one. Choices come from the active system's feats pack (PF2e or Anachronism in SF2e) and world feats; a feat the character already has is not offered again. Nonstandard feats use their actual level, without rounding to 6/12/16.
 
 Some wandering feats need an attuned apparition of a certain kind. That requirement is written only in the feat's description, so the module keeps a **list of suitable apparitions per feat**:
 
@@ -76,19 +78,19 @@ In the same settings window a GM can **create a custom wandering feat**: name, i
 
 The maximum is kept by one Rule Element on Apparition Attunement (Animist Dedication if that is all the character has), recomputed whenever the bonded apparitions or the primary set change:
 
-- PF2e adds 1 to the maximum for every non-cantrip focus spell, and every Vessel spell is one. The Vessels of apparitions that are **not primary** are taken off again with a *subtract* rule: this adjusts the inactive Vessel contribution. Other focus spells and PF2e Third/Fourth Apparition rules also affect the final maximum; their bonuses are not added a second time by this module.
-- With **Circle of Spirits** nothing is subtracted: the pool is the number of focus spells or of attuned apparitions, whichever is higher (maximum 3), through an *upgrade* rule. The primary set is not enlarged.
-- **Manual maximum:** the window has a **Manual focus maximum** field (*Set* / *Back to automatic*). It overrides the automatic value until reset, is stored on the character and survives the night's rest.
+- PF2e and SF2e add 1 to the maximum for every non-cantrip focus spell, and every Vessel spell is one. The Vessels of apparitions that are **not primary** are taken off again with a _subtract_ rule: this adjusts the inactive Vessel contribution. Other focus spells and Third/Fourth Apparition rules also affect the final maximum; their bonuses are not added a second time by this module.
+- With **Circle of Spirits** nothing is subtracted: the pool is the number of focus spells or of attuned apparitions, whichever is higher (maximum 3), through an _upgrade_ rule. The primary set is not enlarged.
+- **Manual maximum:** the window has a **Manual focus maximum** field (_Set_ / _Back to automatic_). It overrides the automatic value until reset, is stored on the character and survives the night's rest.
 
 ### Custom apparitions
 
-**Configure Settings → Pf2e Animist Apparition Manager → Manage Custom Apparitions** opens the editor for homebrew apparitions. A custom apparition is an ordinary world feat with its own spell list, Lore skills and an authored Vessel spell, so it shows up in the management window like any other. The editor has its own icon picker (Foundry's file browser or a typed path), keeps manual edits to the Vessel, and supports copying and JSON import and export. When PF2e Avatars is active, each custom apparition can be assigned one of the existing Animist Avatar forms.
+**Configure Settings → Pf2e Animist Apparition Manager → Manage Custom Apparitions** opens the editor for homebrew apparitions. A custom apparition is an ordinary world feat with its own spell list, Lore skills and an authored Vessel spell, so it shows up in the management window like any other. The editor has its own icon picker (Foundry's file browser or a typed path), keeps manual edits to the Vessel, and supports copying and JSON import and export. When PF2e Avatars is active in PF2e or SF2e, each custom apparition can be assigned one of the existing Animist Avatar forms.
 
 ## Settings
 
 | Setting                                  | Scope | What it does                                                                                    |
 | ---------------------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
-| Enable Animist Apparition Manager        | World | Master switch. Turn it off before removing the module so that Dailies gets its daily back      |
+| Enable Animist Apparition Manager        | World | Master switch. Turn it off before removing the module so that Dailies gets its daily back       |
 | Apparition Spellcasting Entry Identifier | World | Marks the module's Apparition Spellcasting entry and its spells (default `animist-spontaneous`) |
 | Vessel Spells Entry Identifier           | World | Marks the module's Vessel Spells entry and its focus spells (default `animist-focus`)           |
 | Automatically fill primary apparitions   | World | Bonding fills a free primary slot; unbonding a primary promotes another bonded apparition       |
@@ -99,7 +101,7 @@ The maximum is kept by one Rule Element on Apparition Attunement (Animist Dedica
 
 PF2e Dailies can stay installed for everything else. For characters with Apparition Attunement or Animist Dedication this module takes over. The only thing it writes into Dailies' data is the per-actor "switch this daily off" flag for Dailies' Animist daily (`flags.pf2e-dailies.disabled.dailies.animist`) and, for a character of the Animist class, for its Wandering Feats daily. Bonded rows, primary Vessels and homebrew entries are not copied into Dailies: its sheet code would strike out Vessels that are not in its own list and offer a retrain button that works on a different set.
 
-The previous value of each flag is remembered and put back when **Enable Animist Apparition Manager** is switched off. **Switch that setting off before removing the module**: once the module is no longer loaded, the flags cannot be restored. A character that gains Apparition Attunement or Animist Dedication while the world is running is switched over at once.
+The previous value of each flag is remembered and put back when **Enable Animist Apparition Manager** is switched off. **Switch that setting off and reload before removing or downgrading the module**: once the module is no longer loaded, the flags cannot be restored. A character that gains Apparition Attunement or Animist Dedication while the world is running is switched over at once.
 
 ## PF2e Avatars
 
@@ -130,14 +132,14 @@ Hooks, emitted with `Hooks.callAll`:
 | Hook                                              | Arguments                                         | When                                                               |
 | ------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------ |
 | `pf2e-dailies-apparition-fix:apparition-bonded`   | `actor, { key, apparition }`                      | After everything the apparition grants exists; only for a new bond |
-| `pf2e-dailies-apparition-fix:apparition-unbonded` | `actor, { key, apparition }`                      | After an apparition is unbonded                                     |
+| `pf2e-dailies-apparition-fix:apparition-unbonded` | `actor, { key, apparition }`                      | After an apparition is unbonded                                    |
 | `pf2e-dailies-apparition-fix:primary-changed`     | `actor, primaryKeys`                              | Whenever the primary set really changes                            |
 | `pf2e-dailies-apparition-fix:rest-cleanup`        | `actor, removedCount`                             | After the night's rest cleanup                                     |
 | `pf2e-dailies-apparition-fix:apparition-repaired` | `actor, { repaired, removed, missing, warnings }` | After **Repair actor**                                             |
 
 ## Known limits
 
-- The module attaches to the PF2e character sheet (the Spellcasting tab, the Cast buttons and the Vessel Spells list). A system update that restructures that template can need a module update.
+- The module attaches to the shared PF2e/SF2e character sheet (the Spellcasting tab, the Cast buttons and the Vessel Spells list). A system update that restructures that template can need a module update.
 - Wandering-feat prerequisites other than the apparition requirement are not checked.
 - Spells, Vessel and Lore of an apparition are read from the apparition feat's description, so a homebrew apparition keeps the structure the custom-apparition editor produces.
 
@@ -162,4 +164,4 @@ MIT. See [LICENSE](LICENSE).
 
 ### 1.1.10 regression tests
 
-`npm run test:browser` runs 45 isolated DOM regression tests with mocked Foundry documents. It requires Chrome/Chromium in PATH or a `CHROME_BIN` environment variable. These tests do not replace live-world integration testing. See the [Russian audit and acceptance checklist](docs/AUDIT-1.1.10.ru.md) for fixes and limitations.
+`npm run test:browser` runs the isolated DOM regression suite with mocked Foundry documents. It requires Chrome/Chromium in PATH or a `CHROME_BIN` environment variable. These tests do not replace live-world integration testing. See the [Russian audit and acceptance checklist](docs/AUDIT-1.1.10.ru.md) for fixes and limitations.

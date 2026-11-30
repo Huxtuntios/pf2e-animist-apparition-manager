@@ -18,7 +18,6 @@
 
 import {
     MODULE_ID,
-    isEnabled,
     ordinalString,
     parseApparitionSpellUuids,
     parseApparitionVesselUuid,
@@ -29,11 +28,13 @@ import {
     attachIconFallback,
     getFilePickerClass,
     getCustomAvatarFormUuid,
+    getAvatarFormUuidForSystem,
     getBondedApparitionFeats,
     getManagedOrigin,
     loadAvatarsModuleExports,
     LEGACY_CUSTOM_APPARITION_AVATAR_FLAG,
 } from "./apparition-fix.mjs";
+import { getDefaultIconPath, isRuntimeSupported } from "./system-compat.mjs";
 
 const apps = foundry.applications.api;
 
@@ -53,7 +54,7 @@ async function getAvatarFormChoices() {
         const avatars = await loadAvatarsModuleExports();
         return (avatars?.APPARITION_AVATARS ?? [])
             .filter((entry) => typeof entry?.value === "string" && typeof entry?.label === "string")
-            .map((entry) => ({ value: entry.value, label: entry.label }));
+            .map((entry) => ({ value: getAvatarFormUuidForSystem(entry.value), label: entry.label }));
     } catch (error) {
         console.warn(`${MODULE_ID} | Could not read the available forms from pf2e-avatars`, error);
         return [];
@@ -106,7 +107,7 @@ function buildVesselStateFromSpell(doc, { isReference = true } = {}) {
     return {
         uuid: doc.uuid,
         name: doc.name,
-        img: doc.img || DEFAULT_VESSEL_IMG,
+        img: doc.img || getDefaultVesselImg(),
         rank: doc.system?.level?.value ?? 1,
         actions: doc.system?.time?.value ?? "1",
         range: doc.system?.range?.value ?? "",
@@ -247,7 +248,7 @@ async function extractEditorSeed(apparitionItem, { copyName = true } = {}) {
     const vesselDoc = vesselUuid ? await fromUuid(vesselUuid).catch(() => null) : null;
     const seed = {
         name: copyName ? `${apparitionItem.name} (${game.i18n.localize(`${MODULE_ID}.CustomApparition.CopySuffix`)})` : apparitionItem.name,
-        img: apparitionItem.img || DEFAULT_APPARITION_IMG,
+        img: apparitionItem.img || getDefaultApparitionImg(),
         avatarUuid: getCustomAvatarFormUuid(apparitionItem),
         flavor: parseApparitionFlavor(apparitionItem),
         loresText: parseApparitionLores(apparitionItem).join(", "),
@@ -259,7 +260,7 @@ async function extractEditorSeed(apparitionItem, { copyName = true } = {}) {
             : {
                   uuid: vesselUuid,
                   name: vesselUuid ?? `${apparitionItem.name} ${game.i18n.localize(`${MODULE_ID}.CustomApparition.Vessel`)}`,
-                  img: DEFAULT_VESSEL_IMG,
+                  img: getDefaultVesselImg(),
                   rank: 1,
                   actions: "1",
                   range: "",
@@ -339,15 +340,9 @@ function buildApparitionDescriptionHtml({ flavor, lores, spells, vessel }) {
     return [flavorHtml, loresHtml, spellsHtml, vesselHtml].filter(Boolean).join("\n");
 }
 
-// PF2e itself ships one generic default icon per item type at
-// `systems/pf2e/icons/default-icons/<type>.svg` (see `ItemPF2e.getDefaultArtwork`
-// in the system's own code: `{ img: \`systems/pf2e/icons/default-icons/${e.type}.svg\` }`) -
-// guaranteed to exist as long as the type is a real PF2e item type, unlike
-// picking some specific Foundry-core icon by path and hoping it's still
-// there under that exact name in this Foundry version.
-const DEFAULT_VESSEL_IMG = "systems/pf2e/icons/default-icons/spell.svg";
-const DEFAULT_APPARITION_IMG = "systems/pf2e/icons/default-icons/feat.svg";
-const DEFAULT_ICONS = { apparition: DEFAULT_APPARITION_IMG, vessel: DEFAULT_VESSEL_IMG };
+const getDefaultVesselImg = () => getDefaultIconPath("spell");
+const getDefaultApparitionImg = () => getDefaultIconPath("feat");
+const getDefaultIcons = () => ({ apparition: getDefaultApparitionImg(), vessel: getDefaultVesselImg() });
 
 /**
  * Only the fields the Vessel spell form actually edits. Used as-is for the
@@ -416,7 +411,7 @@ function buildNewVesselSpellSource(vessel) {
     const preservedSystem = vessel?.source?.system ? foundry.utils.deepClone(vessel.source.system) : {};
     const base = {
         type: "spell",
-        img: vessel.img || DEFAULT_VESSEL_IMG,
+        img: vessel.img || getDefaultVesselImg(),
         system: foundry.utils.mergeObject(
             {
                 traits: { traditions: [], rarity: "common" },
@@ -739,7 +734,7 @@ async function saveCustomApparitionNow({
         const apparitionSource = {
             name,
             type: "feat",
-            img: img || existingItem?.img || DEFAULT_APPARITION_IMG,
+            img: img || existingItem?.img || getDefaultApparitionImg(),
             system: {
                 actionType: { value: "passive" },
                 actions: { value: null },
@@ -964,8 +959,10 @@ class CustomApparitionEditorApp extends apps.HandlebarsApplicationMixin(apps.App
         this.sourceUuid = seed?.sourceUuid ?? apparitionItem?.getFlag?.(MODULE_ID, "customApparitionSourceUuid") ?? null;
 
         this.nameValue = seed?.name ?? apparitionItem?.name ?? "";
-        this.img = seed?.img ?? apparitionItem?.img ?? DEFAULT_APPARITION_IMG;
-        this.avatarUuid = seed?.vessel?.avatarFormUuid ?? seed?.avatarUuid ?? getCustomAvatarFormUuid(apparitionItem);
+        this.img = seed?.img ?? apparitionItem?.img ?? getDefaultApparitionImg();
+        this.avatarUuid = getAvatarFormUuidForSystem(
+            seed?.vessel?.avatarFormUuid ?? seed?.avatarUuid ?? getCustomAvatarFormUuid(apparitionItem) ?? "",
+        );
         this.flavor = seed?.flavor ?? "";
         this.loresText = seed?.loresText ?? "";
         this.spells = seed?.spells ? [...seed.spells] : [];
@@ -973,7 +970,7 @@ class CustomApparitionEditorApp extends apps.HandlebarsApplicationMixin(apps.App
             ? { ...seed.vessel }
             : {
                   name: "",
-                  img: DEFAULT_VESSEL_IMG,
+                  img: getDefaultVesselImg(),
                   rank: 1,
                   actions: "1",
                   range: "",
@@ -1125,7 +1122,7 @@ class CustomApparitionEditorApp extends apps.HandlebarsApplicationMixin(apps.App
                 const preview = html.querySelector(`[data-icon-preview="${target}"]`);
                 if (!preview) return;
                 delete preview.dataset.fallbackApplied;
-                preview.src = input.value.trim() || DEFAULT_ICONS[target];
+                preview.src = input.value.trim() || getDefaultIcons()[target];
             });
         }
 
@@ -1185,7 +1182,7 @@ class CustomApparitionEditorApp extends apps.HandlebarsApplicationMixin(apps.App
         try {
             new FilePicker({
                 type: "image",
-                current: (target === "vessel" ? this.vessel.img : this.img) || DEFAULT_ICONS[target],
+                current: (target === "vessel" ? this.vessel.img : this.img) || getDefaultIcons()[target],
                 callback: (path) => {
                     if (!path || !this.element) return; // nothing picked, or the editor was closed meanwhile
                     // The window may have been re-rendered while the browser was open.
@@ -1464,7 +1461,7 @@ async function importCustomApparitionData(data) {
             uuid: vesselUuid || null,
             isReference: !!vesselUuid,
             name: String(data.vessel?.name ?? `${name} ${game.i18n.localize(`${MODULE_ID}.CustomApparition.Vessel`)}`).trim(),
-            img: data.vessel?.img || DEFAULT_VESSEL_IMG,
+            img: data.vessel?.img || getDefaultVesselImg(),
             rank: Number(data.vessel?.rank) || 1,
             actions: data.vessel?.actions || "1",
             range: data.vessel?.range || "",
@@ -1477,7 +1474,7 @@ async function importCustomApparitionData(data) {
         const item = await saveCustomApparition({
             existingItem: null,
             name,
-            img: data.img || DEFAULT_APPARITION_IMG,
+            img: data.img || getDefaultApparitionImg(),
             flavor: String(data.flavor ?? ""),
             lores: Array.isArray(data.lores) ? data.lores.map(String).filter(Boolean) : [],
             spells,
@@ -1636,6 +1633,8 @@ Hooks.on("updateItem", invalidateFocusSpellChoices);
 Hooks.on("deleteItem", invalidateFocusSpellChoices);
 
 Hooks.once("init", () => {
+    if (!isRuntimeSupported()) return;
+
     game.settings.registerMenu(MODULE_ID, "customApparitions", {
         name: `${MODULE_ID}.Settings.CustomApparitions.Name`,
         label: `${MODULE_ID}.Settings.CustomApparitions.Label`,
@@ -1647,7 +1646,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", () => {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
+    if (!isRuntimeSupported()) return;
 
     const openCustomApparitions = () => {
         if (!game.user.isGM) {

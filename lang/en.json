@@ -45,6 +45,7 @@
       "NoSlotsAvailable": "No remaining spell slots are available to cast {spell}.",
       "RankNoLongerAvailable": "No {rank} rank slot is available for {spell} anymore.",
       "ModuleDisabled": "The Animist Apparition Manager is disabled in this world's settings.",
+      "AnachronismRequired": "SF2e requires the official Pathfinder Anachronism module (pf2e-anachronism) to be installed and active.",
       "ApparitionNotFound": "Could not resolve that apparition to a feat item.",
       "ApparitionAdded": "Bonded {apparition}: its spells (Apparition Spellcasting and/or Vessel) have been added.",
       "ApparitionAlreadyPresent": "{apparition}'s spells were already present - nothing to add.",

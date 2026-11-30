@@ -3630,6 +3630,24 @@ await test("focus spell picker ignores overlapping selections", async () => {
     equal(calls, ["Item.alpha"]);
 });
 
+const { runSystemCompatibilityTests } = await import("./system-compat.mjs");
+await runSystemCompatibilityTests({
+    test,
+    assert,
+    equal,
+    actor,
+    add,
+    doc,
+    documents,
+    core,
+    wandering,
+    custom,
+    ID,
+    settings,
+    callbacks,
+    getNotices: () => notices,
+});
+
 const { runManagerTests } = await import("./manager.mjs");
 await runManagerTests({ test, assert, equal, actor, feat, attunement, add, doc, documents, manager, wandering, core, App });
 

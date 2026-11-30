@@ -26,6 +26,7 @@
 
 import {
     MODULE_ID,
+    isEnabled,
     requireActorOwner,
     getFeatSource,
     getApparitionKey,
@@ -36,10 +37,11 @@ import {
     notifyOperationFailed,
 } from "./apparition-fix.mjs";
 
+import { getFeatPackIds, getSystemFlagNamespace } from "./system-compat.mjs";
+
 import { withTimeout } from "./manager-data.mjs";
 
 // Packs searched for replacement feats (world feats are always included).
-const FEAT_PACK_IDS = ["pf2e.feats-srd", "pf2e-anachronism.feats"];
 
 // The Lores wandering feats ask for: display names, and the keys an apparition's
 // Lore name is recognised by (English and the Russian translation's wording).
@@ -119,7 +121,7 @@ function loadPackWanderingFeats() {
     const request = (async () => {
         const failed = [];
         const groups = await Promise.all(
-            FEAT_PACK_IDS.map(async (packId) => {
+            getFeatPackIds().map(async (packId) => {
                 const pack = game.packs.get(packId);
                 if (!pack) return [];
                 try {
@@ -472,6 +474,10 @@ const link = (uuid, name) => (uuid ? `@UUID[${uuid}]{${foundry.utils.escapeHTML(
  * @returns {Promise<Item|null>} The new feat, or null when nothing changed.
  */
 async function replaceWanderingFeat(actor, featId, uuid) {
+    if (!isEnabled()) {
+        ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.ModuleDisabled`));
+        return null;
+    }
     if (!requireActorOwner(actor)) return null;
 
     try {
@@ -503,24 +509,62 @@ async function replaceWanderingFeat(actor, featId, uuid) {
         foundry.utils.setProperty(source, "system.level.taken", original.system.level.taken);
 
         // Whatever granted the old feat (if anything) grants the new one.
-        const parent = actor.items.get(original.flags?.pf2e?.grantedBy?.id);
-        if (parent) foundry.utils.setProperty(source, "flags.pf2e.grantedBy", { id: parent.id, onDelete: "cascade" });
+        const systemFlag = getSystemFlagNamespace();
+        const parent = actor.items.get(original.flags?.[systemFlag]?.grantedBy?.id);
+        if (parent) foundry.utils.setProperty(source, `flags.${systemFlag}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
-        await actor.deleteEmbeddedDocuments("Item", [original.id]);
-
-        if (parent) {
-            const sluggify = game.pf2e?.system?.sluggify;
-            const grants = parent.flags?.pf2e?.itemGrants ?? {};
-            for (const [slug, grant] of Object.entries(grants)) {
-                if (grant?.id === original.id) await parent.unsetFlag("pf2e", `itemGrants.${slug}`);
-            }
-            if (typeof sluggify === "function") {
+        if (!created || !actor.items.has(created.id)) throw new Error("Wandering Feat replacement was not created");
+        const grants = parent?.flags?.[systemFlag]?.itemGrants ?? {};
+        const oldGrants = Object.entries(grants).filter(([, grant]) => grant?.id === original.id);
+        const oldGrantSlugs = new Set(oldGrants.map(([slug]) => slug));
+        let newGrantSlug = null;
+        let newGrantWritten = false;
+        try {
+            if (parent) {
+                const sluggify = game.pf2e?.system?.sluggify;
+                if (typeof sluggify !== "function") throw new Error("Wandering Feat grant slug helper is unavailable");
                 const base = sluggify(created.name, { camel: "dromedary" });
-                let slug = base;
-                for (let n = 2; grants[slug] && grants[slug].id !== original.id; n++) slug = `${base}${n}`;
-                await parent.setFlag("pf2e", `itemGrants.${slug}`, { id: created.id, onDelete: "detach" });
+                newGrantSlug = base;
+                for (let n = 2; grants[newGrantSlug] && !oldGrantSlugs.has(newGrantSlug); n++) newGrantSlug = `${base}${n}`;
+                await parent.setFlag(systemFlag, `itemGrants.${newGrantSlug}`, { id: created.id, onDelete: "detach" });
+                newGrantWritten = true;
+                if (parent.flags?.[systemFlag]?.itemGrants?.[newGrantSlug]?.id !== created.id) {
+                    throw new Error("Wandering Feat replacement grant was not established");
+                }
             }
+            for (const [slug] of oldGrants) {
+                if (slug === newGrantSlug) continue;
+                if (parent.flags?.[systemFlag]?.itemGrants?.[slug]?.id !== original.id) continue;
+                await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
+            }
+            await actor.deleteEmbeddedDocuments("Item", [original.id]);
+            if (actor.items.has(original.id)) throw new Error("Wandering Feat original was not removed");
+        } catch (error) {
+            if (actor.items.has(original.id)) {
+                try {
+                    await created.delete();
+                } catch (rollbackError) {
+                    console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat replacement`, rollbackError);
+                }
+                const currentGrants = () => parent?.flags?.[systemFlag]?.itemGrants ?? {};
+                if (newGrantWritten && currentGrants()[newGrantSlug]?.id === created.id) {
+                    try {
+                        await parent.unsetFlag(systemFlag, `itemGrants.${newGrantSlug}`);
+                    } catch (rollbackError) {
+                        console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat grant`, rollbackError);
+                    }
+                }
+                for (const [slug, grant] of oldGrants) {
+                    if (currentGrants()[slug]) continue;
+                    try {
+                        await parent.setFlag(systemFlag, `itemGrants.${slug}`, grant);
+                    } catch (rollbackError) {
+                        console.warn(`${MODULE_ID} | Failed to restore Wandering Feat grant`, rollbackError);
+                    }
+                }
+            }
+            throw error;
         }
 
         const oldLink = link(getFeatSource(original), original.name);

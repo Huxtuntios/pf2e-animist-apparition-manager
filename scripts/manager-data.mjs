@@ -8,6 +8,8 @@ import {
     ordinalString,
 } from "./apparition-fix.mjs";
 
+import { getApparitionPackIds } from "./system-compat.mjs";
+
 const REQUEST_TIMEOUT = 12000;
 let generation = 0;
 let locale = null;
@@ -88,7 +90,7 @@ export function loadAvailableApparitions({ force = false } = {}) {
     const errors = [];
     const request = (async () => {
         const lists = await Promise.all(
-            ["pf2e.classfeatures", "pf2e-anachronism.class-features"].map(async (id) => {
+            getApparitionPackIds().map(async (id) => {
                 const pack = game.packs.get(id);
                 if (!pack) return [];
                 try {

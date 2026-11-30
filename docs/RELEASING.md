@@ -4,7 +4,7 @@ A release is a GitHub release whose tag matches the version in `module.json`. Wh
 
 ## Steps
 
-1. Change `version` in `module.json` and in `package.json` to the same new number (for example `1.2.0`).
+1. Change `version` in `module.json`, `package.json` and both root entries in `package-lock.json` to the same new number (for example `1.2.0`), then update the README and release notes.
 2. Run `npm test` and commit the change to `main`.
 3. On GitHub open **Releases → Draft a new release**.
 4. In **Choose a tag** type `v` plus the version (`v1.2.0`) and pick **Create new tag on publish**; the target is `main`.
