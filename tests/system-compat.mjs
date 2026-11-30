@@ -207,6 +207,53 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("PF2e keeps distinct spell packs separate even when document IDs match", async () => {
+        await withSystem("pf2e", "8.6.1", false, async () => {
+            const a = actor();
+            a.class = add(a, {
+                type: "class",
+                name: "Animist",
+                _stats: { compendiumSource: "Compendium.pf2e.classes.Item.9KiqZVG9r5g8mC4V" },
+            });
+            add(a, {
+                type: "feat",
+                name: "Apparition Attunement",
+                system: { slug: "apparition-attunement", rules: [] },
+                _stats: { compendiumSource: "Compendium.pf2e.classfeatures.Item.AHMjKkIx21AoMc9W" },
+            });
+            const { vessel } = apparitionFixture();
+            const makeApparition = (uuid, spellUuid, name) => {
+                const item = doc({
+                    type: "feat",
+                    name,
+                    system: {
+                        traits: { value: ["animist"], otherTags: ["animist-apparition"] },
+                        rules: [],
+                        description: { value: `<ul><li>@UUID[${spellUuid}]{Shared ID}</li></ul><p>@UUID[${vessel.uuid}]{Vessel}</p>` },
+                    },
+                });
+                item.uuid = uuid;
+                documents.set(uuid, item);
+                return item;
+            };
+            const firstUuid = "Compendium.pf2e.spells-srd.Item.sharedSpell";
+            const secondUuid = "Compendium.sf2e.spells.Item.sharedSpell";
+            for (const [uuid, name] of [
+                [firstUuid, "PF2e Shared"],
+                [secondUuid, "SF2e Shared"],
+            ]) {
+                const spell = doc({ type: "spell", name, system: { level: { value: 1 }, traits: { value: [] } } });
+                spell.uuid = uuid;
+                documents.set(uuid, spell);
+            }
+            const first = makeApparition("Compendium.pf2e.classfeatures.Item.first", firstUuid, "PF2e Apparition");
+            const second = makeApparition("Compendium.pf2e.classfeatures.Item.second", secondUuid, "SF2e Apparition");
+            await core.addApparition(a, first.uuid, { silent: true, autoPrimary: false });
+            await core.addApparition(a, second.uuid, { silent: true, autoPrimary: false });
+            equal(a.items.filter((item) => item.type === "spell" && item.sourceId?.endsWith(".sharedSpell")).length, 2);
+        });
+    });
+
     await test("SF2e catalogs load only Anachronism apparitions and wandering feats", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const pf2eApparition = doc({
@@ -336,6 +383,7 @@ export async function runSystemCompatibilityTests({
                 flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
             });
             await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            await attunement.setFlag("sf2e", "itemGrants.duplicateWandering", { id: original.id, onDelete: "detach" });
             const replacement = doc({
                 type: "feat",
                 name: "New Wandering Feat",
@@ -347,6 +395,8 @@ export async function runSystemCompatibilityTests({
             assert(created);
             assert(!a.items.has(original.id));
             equal(created.flags.sf2e.grantedBy.id, attunement.id);
+            assert(!attunement.flags.sf2e.itemGrants.oldWandering);
+            assert(!attunement.flags.sf2e.itemGrants.duplicateWandering);
             assert(Object.values(attunement.flags.sf2e.itemGrants).some((grant) => grant.id === created.id));
         });
     });
@@ -687,6 +737,14 @@ export async function runSystemCompatibilityTests({
         await withSystem("sf2e", "1.7.2", true, async () => {
             equal(core.isAvatarSpellSource("Compendium.pf2e.spells-srd.Item.ckUOoqOM7Kg7VqxB"), true);
             equal(core.isAvatarSpellSource("Compendium.sf2e.spells.Item.ckUOoqOM7Kg7VqxB"), true);
+            equal(core.isAvatarSpellSource("Compendium.custom.spells.Item.ckUOoqOM7Kg7VqxB"), false);
+        });
+    });
+
+    await test("PF2e Avatar chat matching keeps the exact system UUID", async () => {
+        await withSystem("pf2e", "8.6.1", false, async () => {
+            equal(core.isAvatarSpellSource("Compendium.pf2e.spells-srd.Item.ckUOoqOM7Kg7VqxB"), true);
+            equal(core.isAvatarSpellSource("Compendium.sf2e.spells.Item.ckUOoqOM7Kg7VqxB"), false);
             equal(core.isAvatarSpellSource("Compendium.custom.spells.Item.ckUOoqOM7Kg7VqxB"), false);
         });
     });

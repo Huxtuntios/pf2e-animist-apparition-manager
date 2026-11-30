@@ -1645,11 +1645,13 @@ function getSpellAliasId(uuid) {
 
 function isSameSpellSource(left, right) {
     if (left === right) return true;
+    if (!isSf2e()) return false;
     const alias = getSpellAliasId(left);
     return !!alias && alias === getSpellAliasId(right);
 }
 
 function isAvatarSpellSource(uuid) {
+    if (!isSf2e()) return uuid === `Compendium.pf2e.spells-srd.Item.${AVATAR_SPELL_COMPENDIUM_ID}`;
     return getSpellAliasId(uuid) === AVATAR_SPELL_COMPENDIUM_ID;
 }
 

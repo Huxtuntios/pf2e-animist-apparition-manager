@@ -510,14 +510,15 @@ async function replaceWanderingFeat(actor, featId, uuid) {
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
         const grants = parent?.flags?.[systemFlag]?.itemGrants ?? {};
-        const oldGrant = Object.entries(grants).find(([, grant]) => grant?.id === original.id) ?? null;
+        const oldGrants = Object.entries(grants).filter(([, grant]) => grant?.id === original.id);
+        const oldGrantSlugs = new Set(oldGrants.map(([slug]) => slug));
         let newGrantSlug = null;
         if (parent) {
             const sluggify = game.pf2e?.system?.sluggify;
             if (typeof sluggify === "function") {
                 const base = sluggify(created.name, { camel: "dromedary" });
                 newGrantSlug = base;
-                for (let n = 2; grants[newGrantSlug] && newGrantSlug !== oldGrant?.[0]; n++) newGrantSlug = `${base}${n}`;
+                for (let n = 2; grants[newGrantSlug] && !oldGrantSlugs.has(newGrantSlug); n++) newGrantSlug = `${base}${n}`;
             }
         }
         let newGrantWritten = false;
@@ -525,7 +526,9 @@ async function replaceWanderingFeat(actor, featId, uuid) {
             if (newGrantSlug) {
                 await parent.setFlag(systemFlag, `itemGrants.${newGrantSlug}`, { id: created.id, onDelete: "detach" });
                 newGrantWritten = true;
-                if (oldGrant && oldGrant[0] !== newGrantSlug) await parent.unsetFlag(systemFlag, `itemGrants.${oldGrant[0]}`);
+            }
+            for (const [slug] of oldGrants) {
+                if (slug !== newGrantSlug) await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
             }
             await actor.deleteEmbeddedDocuments("Item", [original.id]);
         } catch (error) {
@@ -542,9 +545,9 @@ async function replaceWanderingFeat(actor, featId, uuid) {
                         console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat grant`, rollbackError);
                     }
                 }
-                if (oldGrant && newGrantWritten) {
+                for (const [slug, grant] of oldGrants) {
                     try {
-                        await parent.setFlag(systemFlag, `itemGrants.${oldGrant[0]}`, oldGrant[1]);
+                        await parent.setFlag(systemFlag, `itemGrants.${slug}`, grant);
                     } catch (rollbackError) {
                         console.warn(`${MODULE_ID} | Failed to restore Wandering Feat grant`, rollbackError);
                     }
