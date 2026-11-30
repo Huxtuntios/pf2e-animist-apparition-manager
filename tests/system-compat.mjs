@@ -372,6 +372,7 @@ export async function runSystemCompatibilityTests({
             replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
             documents.set(replacement.uuid, replacement);
             const update = attunement.update.bind(attunement);
+            const previousGrants = structuredClone(attunement.flags.sf2e.itemGrants);
             attunement.update = async (changes) => {
                 if (Object.keys(changes).some((key) => key.includes("flags.sf2e.itemGrants"))) throw new Error("Suppressed grant update");
                 return update(changes);
@@ -381,7 +382,7 @@ export async function runSystemCompatibilityTests({
                 equal(created, null);
                 assert(a.items.has(original.id));
                 equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
-                equal(attunement.flags.sf2e.itemGrants.oldWandering.id, original.id);
+                equal(attunement.flags.sf2e.itemGrants, previousGrants);
             } finally {
                 attunement.update = update;
                 console.error = consoleError;
@@ -409,6 +410,20 @@ export async function runSystemCompatibilityTests({
             });
             replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
             documents.set(replacement.uuid, replacement);
+            const previousGrants = structuredClone(attunement.flags.sf2e.itemGrants);
+            const update = attunement.update.bind(attunement);
+            attunement.update = async (changes) => {
+                if (changes["flags.sf2e.itemGrants"]) {
+                    changes = {
+                        ...changes,
+                        "flags.sf2e.itemGrants": foundry.utils.mergeObject(
+                            structuredClone(attunement.flags.sf2e.itemGrants),
+                            changes["flags.sf2e.itemGrants"],
+                        ),
+                    };
+                }
+                return update(changes);
+            };
             const deleteEmbeddedDocuments = a.deleteEmbeddedDocuments.bind(a);
             a.deleteEmbeddedDocuments = async (type, ids) => {
                 if (ids.includes(original.id)) throw new Error("Suppressed original deletion");
@@ -419,8 +434,9 @@ export async function runSystemCompatibilityTests({
                 equal(created, null);
                 assert(a.items.has(original.id));
                 equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
-                equal(attunement.flags.sf2e.itemGrants.oldWandering.id, original.id);
+                equal(attunement.flags.sf2e.itemGrants, previousGrants);
             } finally {
+                attunement.update = update;
                 a.deleteEmbeddedDocuments = deleteEmbeddedDocuments;
                 console.error = consoleError;
             }
@@ -575,6 +591,37 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("interrupted SF2e Dailies isolation restores after the feature is removed", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            game.modules.set("pf2e-dailies", { active: true });
+            const a = animistActor();
+            const setFlag = a.setFlag.bind(a);
+            try {
+                a.setFlag = async (namespace, path, value) => {
+                    if (namespace === "pf2e-dailies" && path === "disabled.dailies.wandering") throw new Error("Interrupted isolation");
+                    return setFlag(namespace, path, value);
+                };
+                equal(await core.syncDailiesIsolation(a), false);
+                equal(a.getFlag("pf2e-dailies", "disabled.dailies.animist"), true);
+                assert(a.getFlag(ID, "dailiesIntegration.previousDisabled"));
+                a.setFlag = setFlag;
+                const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+                await attunement.delete();
+                game.modules.set("pf2e-anachronism", { active: false });
+                const ready = callbacks.get("ready")?.[0];
+                assert(ready);
+                await ready();
+                equal(a.getFlag("pf2e-dailies", "disabled.dailies.animist"), undefined);
+                equal(a.getFlag("pf2e-dailies", "disabled.dailies.wandering"), undefined);
+            } finally {
+                a.setFlag = setFlag;
+                console.error = consoleError;
+            }
+        });
+    });
+
     await test("SF2e sheet and rest hooks run the shared lifecycle", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const a = animistActor();
@@ -633,6 +680,14 @@ export async function runSystemCompatibilityTests({
                 core.getAvatarFormUuidForSystem("Compendium.pf2e-avatars.avatars.Item.xe65VimknQXFjnAa"),
                 "Compendium.pf2e-avatars.avatars-sf2e.Item.xe65VimknQXFjnAa",
             );
+        });
+    });
+
+    await test("Avatar chat source matching is limited to supported spell packs", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            equal(core.isAvatarSpellSource("Compendium.pf2e.spells-srd.Item.ckUOoqOM7Kg7VqxB"), true);
+            equal(core.isAvatarSpellSource("Compendium.sf2e.spells.Item.ckUOoqOM7Kg7VqxB"), true);
+            equal(core.isAvatarSpellSource("Compendium.custom.spells.Item.ckUOoqOM7Kg7VqxB"), false);
         });
     });
 

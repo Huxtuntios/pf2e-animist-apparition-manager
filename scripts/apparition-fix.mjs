@@ -1649,6 +1649,10 @@ function isSameSpellSource(left, right) {
     return !!alias && alias === getSpellAliasId(right);
 }
 
+function isAvatarSpellSource(uuid) {
+    return getSpellAliasId(uuid) === AVATAR_SPELL_COMPENDIUM_ID;
+}
+
 function getAvatarFormUuidForSystem(uuid) {
     if (isSf2e() && typeof uuid === "string") return uuid.replace(".pf2e-avatars.avatars.", ".pf2e-avatars.avatars-sf2e.");
     return uuid;
@@ -1732,7 +1736,7 @@ function wrapAvatarsCreateChatMessageHandler(original) {
         // Follow pf2e-avatars' own guard conditions before choosing a branch.
         if (!isEnabled() || userId !== game.user.id) return original.call(this, chatMessage, info, userId);
         const itemUuid = chatMessage?.item?._stats?.compendiumSource;
-        if (getUuidId(itemUuid) !== AVATAR_SPELL_COMPENDIUM_ID) return original.call(this, chatMessage, info, userId);
+        if (!isAvatarSpellSource(itemUuid)) return original.call(this, chatMessage, info, userId);
 
         const spellcaster = ChatMessage.getSpeakerActor(chatMessage?.speaker);
         if (!spellcaster || !isAnimistClass(spellcaster)) {
@@ -3342,7 +3346,8 @@ function isDailiesActive() {
  * @returns {Promise<boolean>} Whether the Animist daily is switched off for the actor now.
  */
 async function syncDailiesIsolation(actor, { restore = false } = {}) {
-    if (!isDailiesActive() || !actorCanModify(actor) || !actorHasApparitionAccess(actor)) return false;
+    if (!isDailiesActive() || !actorCanModify(actor)) return false;
+    if (isEnabled() && !actorHasApparitionAccess(actor)) return false;
     if (dailiesIsolationActors.has(actor.id)) return false;
 
     dailiesIsolationActors.add(actor.id);
@@ -3366,16 +3371,20 @@ async function syncDailiesIsolation(actor, { restore = false } = {}) {
         }
 
         const taken = isAnimistClass(actor) ? ["animist", "wandering"] : ["animist"];
+        const currentValues = {};
         let changed = legacy !== undefined;
         for (const name of taken) {
             const current = actor.getFlag(DAILIES_ID, paths[name]);
+            currentValues[name] = current;
             if (!(name in previous)) {
                 previous[name] = typeof current === "boolean" ? current : null;
                 changed = true;
             }
-            if (current !== true) await actor.setFlag(DAILIES_ID, paths[name], true);
         }
         if (changed) await actor.setFlag(MODULE_ID, DAILIES_ISOLATION_PREVIOUS_FLAG, previous);
+        for (const name of taken) {
+            if (currentValues[name] !== true) await actor.setFlag(DAILIES_ID, paths[name], true);
+        }
         if (legacy !== undefined) await actor.unsetFlag(MODULE_ID, LEGACY_ISOLATION_PREVIOUS_FLAG);
 
         await clearMirroredDailiesFlags(actor);
@@ -3929,6 +3938,7 @@ export {
     getFilePickerClass,
     getCustomAvatarFormUuid,
     getAvatarFormUuidForSystem,
+    isAvatarSpellSource,
     loadAvatarsModuleExports,
     LEGACY_CUSTOM_APPARITION_AVATAR_FLAG,
 };

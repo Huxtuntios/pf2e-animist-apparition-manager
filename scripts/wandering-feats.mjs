@@ -509,31 +509,45 @@ async function replaceWanderingFeat(actor, featId, uuid) {
         if (parent) foundry.utils.setProperty(source, `flags.${systemFlag}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
-        const previousGrants = parent ? foundry.utils.deepClone(parent.flags?.[systemFlag]?.itemGrants ?? {}) : null;
+        const grants = parent?.flags?.[systemFlag]?.itemGrants ?? {};
+        const oldGrant = Object.entries(grants).find(([, grant]) => grant?.id === original.id) ?? null;
+        let newGrantSlug = null;
+        if (parent) {
+            const sluggify = game.pf2e?.system?.sluggify;
+            if (typeof sluggify === "function") {
+                const base = sluggify(created.name, { camel: "dromedary" });
+                newGrantSlug = base;
+                for (let n = 2; grants[newGrantSlug] && newGrantSlug !== oldGrant?.[0]; n++) newGrantSlug = `${base}${n}`;
+            }
+        }
+        let newGrantWritten = false;
         try {
-            if (parent) {
-                const sluggify = game.pf2e?.system?.sluggify;
-                const grants = previousGrants ?? {};
-                const nextGrants = { ...grants };
-                for (const [slug, grant] of Object.entries(grants)) {
-                    if (grant?.id === original.id) delete nextGrants[slug];
-                }
-                if (typeof sluggify === "function") {
-                    const base = sluggify(created.name, { camel: "dromedary" });
-                    let slug = base;
-                    for (let n = 2; nextGrants[slug]; n++) slug = `${base}${n}`;
-                    nextGrants[slug] = { id: created.id, onDelete: "detach" };
-                }
-                if (JSON.stringify(nextGrants) !== JSON.stringify(grants)) {
-                    await parent.update({ [`flags.${systemFlag}.itemGrants`]: nextGrants });
-                }
+            if (newGrantSlug) {
+                await parent.setFlag(systemFlag, `itemGrants.${newGrantSlug}`, { id: created.id, onDelete: "detach" });
+                newGrantWritten = true;
+                if (oldGrant && oldGrant[0] !== newGrantSlug) await parent.unsetFlag(systemFlag, `itemGrants.${oldGrant[0]}`);
             }
             await actor.deleteEmbeddedDocuments("Item", [original.id]);
         } catch (error) {
             if (actor.items.has(original.id)) {
-                await created.delete();
-                if (parent && JSON.stringify(parent.flags?.[systemFlag]?.itemGrants ?? {}) !== JSON.stringify(previousGrants)) {
-                    await parent.update({ [`flags.${systemFlag}.itemGrants`]: previousGrants });
+                try {
+                    await created.delete();
+                } catch (rollbackError) {
+                    console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat replacement`, rollbackError);
+                }
+                if (newGrantWritten) {
+                    try {
+                        await parent.unsetFlag(systemFlag, `itemGrants.${newGrantSlug}`);
+                    } catch (rollbackError) {
+                        console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat grant`, rollbackError);
+                    }
+                }
+                if (oldGrant && newGrantWritten) {
+                    try {
+                        await parent.setFlag(systemFlag, `itemGrants.${oldGrant[0]}`, oldGrant[1]);
+                    } catch (rollbackError) {
+                        console.warn(`${MODULE_ID} | Failed to restore Wandering Feat grant`, rollbackError);
+                    }
                 }
             }
             throw error;
