@@ -171,6 +171,42 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("custom compendium spells with the same document ID remain distinct", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const a = animistActor();
+            const { vessel } = apparitionFixture();
+            const makeApparition = (uuid, spellUuid, name) => {
+                const item = doc({
+                    type: "feat",
+                    name,
+                    system: {
+                        traits: { value: ["animist"], otherTags: ["animist-apparition"] },
+                        rules: [],
+                        description: { value: `<ul><li>@UUID[${spellUuid}]{Custom Spell}</li></ul><p>@UUID[${vessel.uuid}]{Vessel}</p>` },
+                    },
+                });
+                item.uuid = uuid;
+                documents.set(uuid, item);
+                return item;
+            };
+            const firstUuid = "Compendium.custom-a.spells.Item.sharedSpell";
+            const secondUuid = "Compendium.custom-b.spells.Item.sharedSpell";
+            for (const [uuid, name] of [
+                [firstUuid, "Custom A"],
+                [secondUuid, "Custom B"],
+            ]) {
+                const spell = doc({ type: "spell", name, system: { level: { value: 1 }, traits: { value: [] } } });
+                spell.uuid = uuid;
+                documents.set(uuid, spell);
+            }
+            const first = makeApparition("Compendium.custom-a.class-features.Item.first", firstUuid, "Custom Apparition A");
+            const second = makeApparition("Compendium.custom-b.class-features.Item.second", secondUuid, "Custom Apparition B");
+            await core.addApparition(a, first.uuid, { silent: true, autoPrimary: false });
+            await core.addApparition(a, second.uuid, { silent: true, autoPrimary: false });
+            equal(a.items.filter((item) => item.type === "spell" && item.sourceId?.endsWith(".sharedSpell")).length, 2);
+        });
+    });
+
     await test("SF2e catalogs load only Anachronism apparitions and wandering feats", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const pf2eApparition = doc({
@@ -315,6 +351,82 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("SF2e wandering grant failure removes the replacement and keeps the original", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const update = attunement.update.bind(attunement);
+            attunement.update = async (changes) => {
+                if (Object.keys(changes).some((key) => key.includes("flags.sf2e.itemGrants"))) throw new Error("Suppressed grant update");
+                return update(changes);
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                equal(created, null);
+                assert(a.items.has(original.id));
+                equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
+                equal(attunement.flags.sf2e.itemGrants.oldWandering.id, original.id);
+            } finally {
+                attunement.update = update;
+                console.error = consoleError;
+            }
+        });
+    });
+
+    await test("SF2e wandering deletion failure rolls back the replacement grant", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const deleteEmbeddedDocuments = a.deleteEmbeddedDocuments.bind(a);
+            a.deleteEmbeddedDocuments = async (type, ids) => {
+                if (ids.includes(original.id)) throw new Error("Suppressed original deletion");
+                return deleteEmbeddedDocuments(type, ids);
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                equal(created, null);
+                assert(a.items.has(original.id));
+                equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
+                equal(attunement.flags.sf2e.itemGrants.oldWandering.id, original.id);
+            } finally {
+                a.deleteEmbeddedDocuments = deleteEmbeddedDocuments;
+                console.error = consoleError;
+            }
+        });
+    });
+
     await test("SF2e recognizes dedication archetype and Spirit Familiar features", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const a = actor();
@@ -444,6 +556,22 @@ export async function runSystemCompatibilityTests({
             assert(api.openManageApparitions);
             assert(api.openCustomApparitions);
             assert(api.openWanderingRequirements);
+        });
+    });
+
+    await test("unsupported SF2e startup restores prior Dailies flags", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            game.modules.set("pf2e-dailies", { active: true });
+            const a = animistActor();
+            await a.setFlag("pf2e-dailies", "disabled.dailies.animist", true);
+            await a.setFlag("pf2e-dailies", "disabled.dailies.wandering", true);
+            await a.setFlag(ID, "dailiesIntegration.previousDisabled", { animist: false, wandering: false });
+            game.modules.set("pf2e-anachronism", { active: false });
+            const ready = callbacks.get("ready")?.[0];
+            assert(ready);
+            await ready();
+            equal(a.getFlag("pf2e-dailies", "disabled.dailies.animist"), false);
+            equal(a.getFlag("pf2e-dailies", "disabled.dailies.wandering"), false);
         });
     });
 

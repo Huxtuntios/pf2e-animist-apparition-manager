@@ -112,6 +112,7 @@ Hooks.once("init", () => {
 Hooks.once("ready", async () => {
     if (!isRuntimeSupported()) {
         notifyRuntimeRequirement();
+        await syncDailiesIsolationForWorldActors();
         return;
     }
 
@@ -1635,10 +1636,17 @@ function getUuidId(uuid) {
     return typeof uuid === "string" ? uuid.split(".").at(-1) : "";
 }
 
+const SPELL_ALIAS_PACKS = new Set(["pf2e.spells-srd", "pf2e-anachronism.spells", "sf2e.spells"]);
+
+function getSpellAliasId(uuid) {
+    const match = /^Compendium\.([^.]+)\.([^.]+)\.Item\.([^.]+)$/.exec(uuid ?? "");
+    return match && SPELL_ALIAS_PACKS.has(`${match[1]}.${match[2]}`) ? match[3] : null;
+}
+
 function isSameSpellSource(left, right) {
     if (left === right) return true;
-    const id = getUuidId(left);
-    return !!id && id === getUuidId(right);
+    const alias = getSpellAliasId(left);
+    return !!alias && alias === getSpellAliasId(right);
 }
 
 function getAvatarFormUuidForSystem(uuid) {
@@ -3314,7 +3322,7 @@ function collectCurrentGrantKeys(actor, { sourceId = null, loreName = null, vess
 /* -------------------------------------------- */
 
 function isDailiesActive() {
-    return isRuntimeSupported() && !!game.modules.get(DAILIES_ID)?.active;
+    return !!game.modules.get(DAILIES_ID)?.active;
 }
 
 /**

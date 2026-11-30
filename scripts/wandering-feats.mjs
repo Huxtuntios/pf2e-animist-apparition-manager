@@ -509,20 +509,34 @@ async function replaceWanderingFeat(actor, featId, uuid) {
         if (parent) foundry.utils.setProperty(source, `flags.${systemFlag}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
-        await actor.deleteEmbeddedDocuments("Item", [original.id]);
-
-        if (parent) {
-            const sluggify = game.pf2e?.system?.sluggify;
-            const grants = parent.flags?.[systemFlag]?.itemGrants ?? {};
-            for (const [slug, grant] of Object.entries(grants)) {
-                if (grant?.id === original.id) await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
+        const previousGrants = parent ? foundry.utils.deepClone(parent.flags?.[systemFlag]?.itemGrants ?? {}) : null;
+        try {
+            if (parent) {
+                const sluggify = game.pf2e?.system?.sluggify;
+                const grants = previousGrants ?? {};
+                const nextGrants = { ...grants };
+                for (const [slug, grant] of Object.entries(grants)) {
+                    if (grant?.id === original.id) delete nextGrants[slug];
+                }
+                if (typeof sluggify === "function") {
+                    const base = sluggify(created.name, { camel: "dromedary" });
+                    let slug = base;
+                    for (let n = 2; nextGrants[slug]; n++) slug = `${base}${n}`;
+                    nextGrants[slug] = { id: created.id, onDelete: "detach" };
+                }
+                if (JSON.stringify(nextGrants) !== JSON.stringify(grants)) {
+                    await parent.update({ [`flags.${systemFlag}.itemGrants`]: nextGrants });
+                }
             }
-            if (typeof sluggify === "function") {
-                const base = sluggify(created.name, { camel: "dromedary" });
-                let slug = base;
-                for (let n = 2; grants[slug] && grants[slug].id !== original.id; n++) slug = `${base}${n}`;
-                await parent.setFlag(systemFlag, `itemGrants.${slug}`, { id: created.id, onDelete: "detach" });
+            await actor.deleteEmbeddedDocuments("Item", [original.id]);
+        } catch (error) {
+            if (actor.items.has(original.id)) {
+                await created.delete();
+                if (parent && JSON.stringify(parent.flags?.[systemFlag]?.itemGrants ?? {}) !== JSON.stringify(previousGrants)) {
+                    await parent.update({ [`flags.${systemFlag}.itemGrants`]: previousGrants });
+                }
             }
+            throw error;
         }
 
         const oldLink = link(getFeatSource(original), original.name);
