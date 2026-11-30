@@ -101,7 +101,7 @@ The maximum is kept by one Rule Element on Apparition Attunement (Animist Dedica
 
 PF2e Dailies can stay installed for everything else. For characters with Apparition Attunement or Animist Dedication this module takes over. The only thing it writes into Dailies' data is the per-actor "switch this daily off" flag for Dailies' Animist daily (`flags.pf2e-dailies.disabled.dailies.animist`) and, for a character of the Animist class, for its Wandering Feats daily. Bonded rows, primary Vessels and homebrew entries are not copied into Dailies: its sheet code would strike out Vessels that are not in its own list and offer a retrain button that works on a different set.
 
-The previous value of each flag is remembered and put back when **Enable Animist Apparition Manager** is switched off. **Switch that setting off before removing the module**: once the module is no longer loaded, the flags cannot be restored. A character that gains Apparition Attunement or Animist Dedication while the world is running is switched over at once.
+The previous value of each flag is remembered and put back when **Enable Animist Apparition Manager** is switched off. **Switch that setting off and reload before removing or downgrading the module**: once the module is no longer loaded, the flags cannot be restored. A character that gains Apparition Attunement or Animist Dedication while the world is running is switched over at once.
 
 ## PF2e Avatars
 

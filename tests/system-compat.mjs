@@ -493,6 +493,55 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("SF2e wandering rollback preserves grants changed by another operation", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const setFlag = attunement.setFlag.bind(attunement);
+            let newGrantPath = null;
+            attunement.setFlag = async (ns, path, value) => {
+                if (path.startsWith("itemGrants.") && value.id !== original.id) newGrantPath = path;
+                return setFlag(ns, path, value);
+            };
+            const deleteEmbeddedDocuments = a.deleteEmbeddedDocuments.bind(a);
+            a.deleteEmbeddedDocuments = async (type, ids) => {
+                if (ids.includes(original.id)) {
+                    await setFlag("sf2e", newGrantPath, { id: "Item.concurrent-new", onDelete: "detach" });
+                    await setFlag("sf2e", "itemGrants.oldWandering", { id: "Item.concurrent-old", onDelete: "detach" });
+                    throw new Error("Suppressed original deletion");
+                }
+                return deleteEmbeddedDocuments(type, ids);
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                equal(created, null);
+                assert(a.items.has(original.id));
+                equal(attunement.getFlag("sf2e", newGrantPath).id, "Item.concurrent-new");
+                equal(attunement.getFlag("sf2e", "itemGrants.oldWandering").id, "Item.concurrent-old");
+            } finally {
+                attunement.setFlag = setFlag;
+                a.deleteEmbeddedDocuments = deleteEmbeddedDocuments;
+                console.error = consoleError;
+            }
+        });
+    });
+
     await test("SF2e recognizes dedication archetype and Spirit Familiar features", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const a = actor();

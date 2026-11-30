@@ -15,11 +15,11 @@ The module ID, settings, actor flags, public API and preparation-profile format 
 ## Verification
 
 - `npm test` — passed.
-- `npm run test:browser` — **207 passed, 0 failed** in the mocked Foundry/PF2e/SF2e browser environment.
+- `npm run test:browser` — **208 passed, 0 failed** in the mocked Foundry/PF2e/SF2e browser environment.
 - Release validation and archive build — passed for version `1.3.5`.
 
 No live Foundry tests were performed for this update, at the user's request. The installed SF2e 1.7.2 and Anachronism 2.5.2 sources and pack metadata were inspected directly.
 
 ## Update
 
-Back up the world, update the module, and reload Foundry. In SF2e, install and enable Pathfinder Anachronism before enabling this module. No tag or GitHub Release was published as part of this change.
+Back up the world, update the module, and reload Foundry. In SF2e, install and enable Pathfinder Anachronism before enabling this module. Before downgrading or removing the module, switch **Enable Animist Apparition Manager** off and reload while version 1.3.5 is still loaded so PF2e Dailies restores its saved flags. Downgrading directly to a PF2e-only build can leave those flags disabled in SF2e. No tag or GitHub Release was published as part of this change.

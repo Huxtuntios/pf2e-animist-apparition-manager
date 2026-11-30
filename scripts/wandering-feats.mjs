@@ -538,7 +538,8 @@ async function replaceWanderingFeat(actor, featId, uuid) {
                 } catch (rollbackError) {
                     console.warn(`${MODULE_ID} | Failed to remove interrupted Wandering Feat replacement`, rollbackError);
                 }
-                if (newGrantWritten) {
+                const currentGrants = () => parent?.flags?.[systemFlag]?.itemGrants ?? {};
+                if (newGrantWritten && currentGrants()[newGrantSlug]?.id === created.id) {
                     try {
                         await parent.unsetFlag(systemFlag, `itemGrants.${newGrantSlug}`);
                     } catch (rollbackError) {
@@ -546,6 +547,7 @@ async function replaceWanderingFeat(actor, featId, uuid) {
                     }
                 }
                 for (const [slug, grant] of oldGrants) {
+                    if (currentGrants()[slug]) continue;
                     try {
                         await parent.setFlag(systemFlag, `itemGrants.${slug}`, grant);
                     } catch (rollbackError) {
