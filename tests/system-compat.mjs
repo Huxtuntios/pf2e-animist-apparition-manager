@@ -542,6 +542,147 @@ export async function runSystemCompatibilityTests({
         });
     });
 
+    await test("SF2e wandering cleanup preserves reassigned old grants", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const setFlag = attunement.setFlag.bind(attunement);
+            let reassigned = false;
+            attunement.setFlag = async (ns, path, value) => {
+                const result = await setFlag(ns, path, value);
+                if (!reassigned && path.startsWith("itemGrants.") && value.id !== original.id) {
+                    reassigned = true;
+                    await setFlag("sf2e", "itemGrants.oldWandering", { id: "Item.concurrent-owner", onDelete: "detach" });
+                }
+                return result;
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                assert(created);
+                equal(attunement.getFlag("sf2e", "itemGrants.oldWandering")?.id, "Item.concurrent-owner");
+            } finally {
+                attunement.setFlag = setFlag;
+            }
+        });
+    });
+
+    await test("SF2e wandering grant no-op keeps the original feat", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const setFlag = attunement.setFlag.bind(attunement);
+            attunement.setFlag = async (ns, path, value) => {
+                if (path.startsWith("itemGrants.") && value.id !== original.id) return attunement;
+                return setFlag(ns, path, value);
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                equal(created === null, true);
+                assert(a.items.has(original.id));
+                equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
+                equal(attunement.getFlag("sf2e", "itemGrants.oldWandering").id, original.id);
+            } finally {
+                attunement.setFlag = setFlag;
+                console.error = consoleError;
+            }
+        });
+    });
+
+    await test("SF2e wandering deletion no-op rolls back the replacement", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const consoleError = console.error;
+            console.error = () => {};
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            const deleteEmbeddedDocuments = a.deleteEmbeddedDocuments.bind(a);
+            a.deleteEmbeddedDocuments = async (type, ids) => {
+                if (ids.includes(original.id)) return [];
+                return deleteEmbeddedDocuments(type, ids);
+            };
+            try {
+                const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+                equal(created === null, true);
+                assert(a.items.has(original.id));
+                equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
+                equal(attunement.getFlag("sf2e", "itemGrants.oldWandering").id, original.id);
+            } finally {
+                a.deleteEmbeddedDocuments = deleteEmbeddedDocuments;
+                console.error = consoleError;
+            }
+        });
+    });
+
+    await test("disabled Wandering Feat replacement leaves the actor unchanged", async () => {
+        await withSystem("sf2e", "1.7.2", true, async () => {
+            const a = animistActor();
+            const attunement = a.itemTypes.feat.find((item) => item.slug === "apparition-attunement");
+            const original = add(a, {
+                type: "feat",
+                name: "Old Wandering Feat",
+                system: { category: "class", level: { value: 2, taken: 2 }, traits: { value: ["animist", "wandering"] } },
+                flags: { sf2e: { grantedBy: { id: attunement.id, onDelete: "cascade" } } },
+            });
+            await attunement.setFlag("sf2e", "itemGrants.oldWandering", { id: original.id, onDelete: "detach" });
+            const replacement = doc({
+                type: "feat",
+                name: "New Wandering Feat",
+                system: { category: "class", level: { value: 2 }, traits: { value: ["animist", "wandering"] } },
+            });
+            replacement.uuid = "Compendium.pf2e-anachronism.feats.Item.wEMZv0MIBktiwgxH";
+            documents.set(replacement.uuid, replacement);
+            settings.set("enabled", false);
+            const created = await wandering.replaceWanderingFeat(a, original.id, replacement.uuid);
+            equal(created === null, true);
+            assert(a.items.has(original.id));
+            equal(a.itemTypes.feat.filter((item) => item.name === "New Wandering Feat").length, 0);
+            equal(attunement.getFlag("sf2e", "itemGrants.oldWandering").id, original.id);
+        });
+    });
+
     await test("SF2e recognizes dedication archetype and Spirit Familiar features", async () => {
         await withSystem("sf2e", "1.7.2", true, async () => {
             const a = actor();
@@ -671,6 +812,8 @@ export async function runSystemCompatibilityTests({
             assert(api.openManageApparitions);
             assert(api.openCustomApparitions);
             assert(api.openWanderingRequirements);
+            equal(api.openManageApparitions(a) === null, true);
+            assert(getNotices().includes(`${ID}.Notify.ModuleDisabled`));
         });
     });
 

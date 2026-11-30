@@ -1117,6 +1117,10 @@ function openManageApparitions(actor) {
         ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.ManageApparitions.Notify.NoActor`));
         return null;
     }
+    if (!isEnabled()) {
+        ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.ModuleDisabled`));
+        return null;
+    }
     if (!actorCanModify(actor)) {
         ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.NotOwner`));
         return null;

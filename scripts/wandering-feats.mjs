@@ -26,6 +26,7 @@
 
 import {
     MODULE_ID,
+    isEnabled,
     requireActorOwner,
     getFeatSource,
     getApparitionKey,
@@ -473,6 +474,10 @@ const link = (uuid, name) => (uuid ? `@UUID[${uuid}]{${foundry.utils.escapeHTML(
  * @returns {Promise<Item|null>} The new feat, or null when nothing changed.
  */
 async function replaceWanderingFeat(actor, featId, uuid) {
+    if (!isEnabled()) {
+        ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.ModuleDisabled`));
+        return null;
+    }
     if (!requireActorOwner(actor)) return null;
 
     try {
@@ -509,28 +514,32 @@ async function replaceWanderingFeat(actor, featId, uuid) {
         if (parent) foundry.utils.setProperty(source, `flags.${systemFlag}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
+        if (!created || !actor.items.has(created.id)) throw new Error("Wandering Feat replacement was not created");
         const grants = parent?.flags?.[systemFlag]?.itemGrants ?? {};
         const oldGrants = Object.entries(grants).filter(([, grant]) => grant?.id === original.id);
         const oldGrantSlugs = new Set(oldGrants.map(([slug]) => slug));
         let newGrantSlug = null;
-        if (parent) {
-            const sluggify = game.pf2e?.system?.sluggify;
-            if (typeof sluggify === "function") {
+        let newGrantWritten = false;
+        try {
+            if (parent) {
+                const sluggify = game.pf2e?.system?.sluggify;
+                if (typeof sluggify !== "function") throw new Error("Wandering Feat grant slug helper is unavailable");
                 const base = sluggify(created.name, { camel: "dromedary" });
                 newGrantSlug = base;
                 for (let n = 2; grants[newGrantSlug] && !oldGrantSlugs.has(newGrantSlug); n++) newGrantSlug = `${base}${n}`;
-            }
-        }
-        let newGrantWritten = false;
-        try {
-            if (newGrantSlug) {
                 await parent.setFlag(systemFlag, `itemGrants.${newGrantSlug}`, { id: created.id, onDelete: "detach" });
                 newGrantWritten = true;
+                if (parent.flags?.[systemFlag]?.itemGrants?.[newGrantSlug]?.id !== created.id) {
+                    throw new Error("Wandering Feat replacement grant was not established");
+                }
             }
             for (const [slug] of oldGrants) {
-                if (slug !== newGrantSlug) await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
+                if (slug === newGrantSlug) continue;
+                if (parent.flags?.[systemFlag]?.itemGrants?.[slug]?.id !== original.id) continue;
+                await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
             }
             await actor.deleteEmbeddedDocuments("Item", [original.id]);
+            if (actor.items.has(original.id)) throw new Error("Wandering Feat original was not removed");
         } catch (error) {
             if (actor.items.has(original.id)) {
                 try {

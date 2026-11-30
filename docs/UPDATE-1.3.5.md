@@ -15,7 +15,7 @@ The module ID, settings, actor flags, public API and preparation-profile format 
 ## Verification
 
 - `npm test` — passed.
-- `npm run test:browser` — **208 passed, 0 failed** in the mocked Foundry/PF2e/SF2e browser environment.
+- `npm run test:browser` — **212 passed, 0 failed** in the mocked Foundry/PF2e/SF2e browser environment.
 - Release validation and archive build — passed for version `1.3.5`.
 
 No live Foundry tests were performed for this update, at the user's request. The installed SF2e 1.7.2 and Anachronism 2.5.2 sources and pack metadata were inspected directly.
