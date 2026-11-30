@@ -56,6 +56,7 @@ import {
     addApparition,
     removeApparition,
 } from "./apparition-fix.mjs";
+import { getDefaultIconPath, isRuntimeSupported } from "./system-compat.mjs";
 import { getWanderingContext, replaceWanderingFeat, resetWanderingCache, getWanderingLoadErrors } from "./wandering-feats.mjs";
 import { openCustomApparitionCopy } from "./custom-apparitions.mjs";
 
@@ -283,7 +284,7 @@ class ManageApparitionsApp extends apps.HandlebarsApplicationMixin(apps.Applicat
     }
     reportPerformance() {
         return {
-            version: "1.3.4",
+            version: "1.3.5",
             foundry: game.version,
             system: game.system.version,
             firstRenderMs: this.metrics.firstRenderMs,
@@ -578,7 +579,7 @@ class ManageApparitionsApp extends apps.HandlebarsApplicationMixin(apps.Applicat
                 return {
                     key,
                     name: info?.name ?? key.split(".").pop(),
-                    img: info?.img ?? "systems/pf2e/icons/default-icons/mystery-man.svg",
+                    img: info?.img ?? getDefaultIconPath(),
                     missing: !!preview && preview.status !== "loading" && preview.info.has(key) && !info,
                     primary: selected.primary.includes(key),
                     bonded: keys.has(key),
@@ -987,7 +988,7 @@ Hooks.on(`${MODULE_ID}:rest-cleanup`, (actor) => {
 // of the spellcasting tab, above every spell list - whether or not the
 // character has Apparition / Vessel spellcasting entries yet.
 Hooks.on("renderCharacterSheetPF2e", (app, html) => {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
+    if (!isEnabled()) return;
 
     const actor = app.actor ?? app.document;
     if (!actorCanModify(actor)) return;
@@ -1083,7 +1084,7 @@ async function ensureBuiltinMacro() {
         // A confirmed-present PF2e-shipped icon (not a guessed Foundry-core
         // path) - see the same reasoning in custom-apparitions.mjs's
         // DEFAULT_VESSEL_IMG.
-        img: "systems/pf2e/icons/default-icons/mystery-man.svg",
+        img: `systems/${game.system.id}/icons/default-icons/mystery-man.svg`,
         command,
         flags: { [MODULE_ID]: { builtinMacro: BUILTIN_MACRO_FLAG } },
         // Executing a script macro requires OWNER-level permission on it, not
@@ -1100,6 +1101,8 @@ async function ensureBuiltinMacro() {
 // Precompile the management Handlebars template during initialization so the
 // first click on a cold client does not also pay the one-time compile cost.
 Hooks.once("init", () => {
+    if (!isRuntimeSupported()) return;
+
     void foundry.applications.handlebars
         .getTemplate(`modules/${MODULE_ID}/templates/manage-apparitions.hbs`)
         .catch((error) => console.error(`${MODULE_ID} | Failed to precompile management template`, error));
@@ -1130,14 +1133,14 @@ function openManageApparitions(actor) {
 }
 
 Hooks.once("ready", () => {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
-    void loadAvailableApparitions();
-
+    if (!isRuntimeSupported()) return;
     const module = game.modules.get(MODULE_ID);
     if (module) {
         module.api = { ...module.api, openManageApparitions, getManagerPerformance };
     }
+    if (!isEnabled()) return;
 
+    void loadAvailableApparitions();
     void ensureBuiltinMacro().catch((error) => console.error(`${MODULE_ID} | Failed to ensure built-in macro`, error));
 });
 

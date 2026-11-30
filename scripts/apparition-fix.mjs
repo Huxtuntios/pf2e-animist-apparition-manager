@@ -12,7 +12,18 @@
  * the characters this module handles.
  */
 
-const MODULE_ID = "pf2e-dailies-apparition-fix";
+import {
+    MODULE_ID,
+    getApparitionPackIds,
+    getDefaultIconPath,
+    getSpellUuid,
+    getSystemFlagNamespace,
+    isRuntimeSupported,
+    isSf2e,
+    normalizeSourceId,
+    notifyRuntimeRequirement,
+} from "./system-compat.mjs";
+
 const DAILIES_ID = "pf2e-dailies";
 
 // Flags on the actor, in this module's namespace.
@@ -48,6 +59,8 @@ const dailiesIsolationActors = new Set();
 /* -------------------------------------------- */
 
 Hooks.once("init", () => {
+    if (!isRuntimeSupported()) return;
+
     installAvatarsHookInterceptor();
     game.settings.register(MODULE_ID, LORE_SKILLS_SETTING, {
         name: `${MODULE_ID}.Settings.LoreSkillRegistry.Name`,
@@ -97,7 +110,10 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
-    if (game.system.id !== "pf2e") return;
+    if (!isRuntimeSupported()) {
+        notifyRuntimeRequirement();
+        return;
+    }
 
     // PF2e Avatars: load its form catalogue so the Avatar spell can offer the
     // forms of the primary apparitions (see "PF2e Avatars compatibility").
@@ -183,7 +199,7 @@ function queueApparitionOperation(actor, operation) {
 }
 
 function isEnabled() {
-    return game.settings.get(MODULE_ID, "enabled");
+    return isRuntimeSupported() && game.settings.get(MODULE_ID, "enabled");
 }
 
 function getApparitionIdentifier() {
@@ -245,9 +261,6 @@ function notifyOperationFailed(error) {
     logError("operation failed", error);
 }
 
-// Shared with the two windows: icon paths that 404 fall back to this image.
-const FALLBACK_ICON = "systems/pf2e/icons/default-icons/mystery-man.svg";
-
 /**
  * Click listener for every element matching `selector` under `root`.
  *
@@ -275,7 +288,7 @@ function attachIconFallback(root) {
             const img = event.target;
             if (!(img instanceof HTMLImageElement) || img.dataset.fallbackApplied) return;
             img.dataset.fallbackApplied = "true";
-            img.src = FALLBACK_ICON;
+            img.src = getDefaultIconPath();
         },
         true,
     );
@@ -295,7 +308,7 @@ function attachIconFallback(root) {
  * @param {Actor} actor
  */
 async function diagnose(actor) {
-    const packIds = ["pf2e.classfeatures", "pf2e-anachronism.class-features"];
+    const packIds = getApparitionPackIds();
     const packReports = [];
     let apparitionCount = 0;
     let entriesWithoutTraits = [];
@@ -375,10 +388,15 @@ async function diagnose(actor) {
         featureSpells: FEATURE_SPELLS.map((definition) => ({
             feature: definition.key,
             present: !!findFeature(actor, definition),
-            spells: definition.spells.map((uuid) => ({
-                uuid,
-                onActor: !!(getApparitionEntry(actor) && findEntrySpellBySource(getApparitionEntry(actor), uuid, hasApparitionIdentifier)),
-            })),
+            spells: definition.spells.map((spellId) => {
+                const uuid = getSpellUuid(spellId);
+                return {
+                    uuid,
+                    onActor: !!(
+                        getApparitionEntry(actor) && findEntrySpellBySource(getApparitionEntry(actor), uuid, hasApparitionIdentifier)
+                    ),
+                };
+            }),
         })),
         dailiesIntegration:
             actor && isDailiesActive()
@@ -437,11 +455,11 @@ function isManagedSignatureSpell(item, data = item) {
     return entry?.system?.prepared?.value === "spontaneous";
 }
 Hooks.on("preCreateItem", (item, data) => {
-    if (!isEnabled() || game.system.id !== "pf2e" || data.type !== "spell") return;
+    if (!isEnabled() || data.type !== "spell") return;
     if (isManagedSignatureSpell(item, data)) item.updateSource({ "system.location.signature": true });
 });
 Hooks.on("preUpdateItem", (item, changes) => {
-    if (!isEnabled() || game.system.id !== "pf2e" || item.type !== "spell" || !isManagedSignatureSpell(item)) return;
+    if (!isEnabled() || item.type !== "spell" || !isManagedSignatureSpell(item)) return;
     if ("system.location.signature" in changes) changes["system.location.signature"] = true;
     else if (changes.system?.location && "signature" in changes.system.location) changes.system.location.signature = true;
 });
@@ -500,7 +518,7 @@ const ANIMIST_DEDICATION = {
 
 /** @returns {string|undefined} The compendium UUID a feat was copied from. */
 function getFeatSource(feat) {
-    return feat._stats?.compendiumSource ?? feat._stats?.duplicateSource ?? feat.sourceId;
+    return normalizeSourceId(feat._stats?.compendiumSource ?? feat._stats?.duplicateSource ?? feat.sourceId);
 }
 
 /**
@@ -578,7 +596,7 @@ function getEntrySpellForControl(actor, entry, control) {
 }
 
 Hooks.on("renderCharacterSheetPF2e", (app, html) => {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
+    if (!isEnabled()) return;
 
     const actor = app.actor ?? app.document;
     const root = getSheetRoot(html);
@@ -961,7 +979,7 @@ async function resolveApparitionItem(apparition) {
  */
 function getApparitionKey(item) {
     if (!item) return null;
-    return item.sourceId ?? item._stats?.duplicateSource ?? item.uuid ?? null;
+    return normalizeSourceId(item.sourceId ?? item._stats?.duplicateSource ?? item.uuid ?? null);
 }
 
 /**
@@ -1000,7 +1018,7 @@ async function ensureApparitionFeatOnActor(actor, apparitionItem, key) {
     markTemporary(source);
 
     const parent = getApparitionParentFeat(actor);
-    if (parent) foundry.utils.setProperty(source, "flags.pf2e.grantedBy", { id: parent.id, onDelete: "cascade" });
+    if (parent) foundry.utils.setProperty(source, `flags.${getSystemFlagNamespace()}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
     const [created] = await actor.createEmbeddedDocuments("Item", [source]);
     await linkApparitionFeatToParent(actor, created);
@@ -1025,25 +1043,25 @@ async function linkApparitionFeatToParent(actor, feat) {
     const sluggify = game.pf2e?.system?.sluggify;
     if (!parent || !feat || parent === feat || typeof sluggify !== "function") return;
 
-    const grants = parent.flags?.pf2e?.itemGrants ?? {};
-    if (feat.flags?.pf2e?.grantedBy?.id !== parent.id) {
-        await feat.update({ "flags.pf2e.grantedBy": { id: parent.id, onDelete: "cascade" } });
+    const grants = parent.flags?.[getSystemFlagNamespace()]?.itemGrants ?? {};
+    if (feat.flags?.[getSystemFlagNamespace()]?.grantedBy?.id !== parent.id) {
+        await feat.update({ [`flags.${getSystemFlagNamespace()}.grantedBy`]: { id: parent.id, onDelete: "cascade" } });
     }
     if (Object.values(grants).some((grant) => grant?.id === feat.id)) return;
 
     const base = sluggify(feat.name, { camel: "dromedary" });
     let slug = base;
     for (let n = 2; grants[slug]; n++) slug = `${base}${n}`;
-    await parent.setFlag("pf2e", `itemGrants.${slug}`, { id: feat.id, onDelete: "detach" });
+    await parent.setFlag(getSystemFlagNamespace(), `itemGrants.${slug}`, { id: feat.id, onDelete: "detach" });
 }
 
 /** Drops grant entries of the Attunement / Dedication whose apparition feat no longer exists. */
 async function pruneDeadItemGrants(actor) {
     for (const parent of [findFeature(actor, APPARITION_ATTUNEMENT), findFeature(actor, ANIMIST_DEDICATION)]) {
-        const grants = parent?.flags?.pf2e?.itemGrants;
+        const grants = parent?.flags?.[getSystemFlagNamespace()]?.itemGrants;
         if (!grants) continue;
         for (const [slug, grant] of Object.entries(grants)) {
-            if (grant?.id && !actor.items.has(grant.id)) await parent.unsetFlag("pf2e", `itemGrants.${slug}`);
+            if (grant?.id && !actor.items.has(grant.id)) await parent.unsetFlag(getSystemFlagNamespace(), `itemGrants.${slug}`);
         }
     }
 }
@@ -1118,6 +1136,7 @@ function normalizeLoreName(name) {
 
 /** PF2e 8.6+ supports custom Lore skills created by Rule Elements. */
 function supportsLoreRuleElements() {
+    if (isSf2e()) return isRuntimeSupported();
     const version = game.system?.version;
     if (typeof version !== "string" || !version.trim()) return false;
     if (version === "8.6.0" || version.startsWith("8.6.0-")) return true;
@@ -1412,16 +1431,14 @@ async function syncApparitionLoreRuleElements(actor, feat) {
 async function pruneOrphanedVesselSpells(actor) {
     if (!actorCanModify(actor)) return [];
 
-    const validUuids = new Set(
-        getBondedApparitionFeats(actor)
-            .map((feat) => parseApparitionVesselUuid(feat))
-            .filter(Boolean),
-    );
+    const validUuids = getBondedApparitionFeats(actor)
+        .map((feat) => parseApparitionVesselUuid(feat))
+        .filter(Boolean);
 
     const stale = actor.itemTypes.spell.filter((spell) => {
         if (!hasVesselIdentifier(spell.flags)) return false;
         const uuid = spell.sourceId ?? spell.uuid;
-        return !validUuids.has(uuid);
+        return !validUuids.some((valid) => isSameSpellSource(valid, uuid));
     });
 
     if (stale.length)
@@ -1513,23 +1530,22 @@ const PERMANENT_APPARITION_FLAG = "permanentApparition";
 const ANIMIST_CLASS = { sources: itemSources("classes", "classes", "9KiqZVG9r5g8mC4V") };
 const isAnimistClass = (actor) => !!actor?.class && ANIMIST_CLASS.sources.includes(getFeatSource(actor.class));
 
-const spellUuid = (id) => `Compendium.pf2e.spells-srd.Item.${id}`;
-const HEAL = spellUuid("rfZpqmj0AIIdkVIs");
-const HARM = spellUuid("wdA52JJnsuQWeyqz");
-const AVATAR = spellUuid("ckUOoqOM7Kg7VqxB");
-const ANIMAL_FORM = spellUuid("wp09USMB3GIW1qbp");
-const AERIAL_FORM = spellUuid("NzXpEzcZAjuDTZjK");
-const MONSTROSITY_FORM = spellUuid("8AMvNVOUEtxBCDvJ");
+const HEAL_SPELL_ID = "rfZpqmj0AIIdkVIs";
+const HARM_SPELL_ID = "wdA52JJnsuQWeyqz";
+const AVATAR_SPELL_ID = "ckUOoqOM7Kg7VqxB";
+const ANIMAL_FORM_SPELL_ID = "wp09USMB3GIW1qbp";
+const AERIAL_FORM_SPELL_ID = "NzXpEzcZAjuDTZjK";
+const MONSTROSITY_FORM_SPELL_ID = "8AMvNVOUEtxBCDvJ";
 
 // Class feats / features that add spells to the Apparition Spellcasting
 // entry. A feature counts only when the actor has an item whose compendium
 // source is one of these ids.
 const FEATURE_SPELLS = [
-    { key: "balance", sources: itemSources("feats-srd", "feats", "8Y9DCalsSnXHDCeV"), spells: [HEAL, HARM] }, // Embodiment of the Balance
-    { key: "supreme", sources: SUPREME_INCARNATION.sources, spells: [AVATAR] }, // Supreme Incarnation
-    { key: "walk", sources: itemSources("feats-srd", "feats", "zKUtZxlQw5jWnX9z"), spells: [ANIMAL_FORM] }, // Walk the Wilds
-    { key: "wind", sources: itemSources("feats-srd", "feats", "LoK6iI2f8ziSxFaU"), spells: [AERIAL_FORM] }, // Wind Seeker
-    { key: "monstrous", sources: itemSources("feats-srd", "feats", "VO2uOVrjIr7ZAjkX"), spells: [MONSTROSITY_FORM] }, // Monstrous Inclinations
+    { key: "balance", sources: itemSources("feats-srd", "feats", "8Y9DCalsSnXHDCeV"), spells: [HEAL_SPELL_ID, HARM_SPELL_ID] }, // Embodiment of the Balance
+    { key: "supreme", sources: SUPREME_INCARNATION.sources, spells: [AVATAR_SPELL_ID] }, // Supreme Incarnation
+    { key: "walk", sources: itemSources("feats-srd", "feats", "zKUtZxlQw5jWnX9z"), spells: [ANIMAL_FORM_SPELL_ID] }, // Walk the Wilds
+    { key: "wind", sources: itemSources("feats-srd", "feats", "LoK6iI2f8ziSxFaU"), spells: [AERIAL_FORM_SPELL_ID] }, // Wind Seeker
+    { key: "monstrous", sources: itemSources("feats-srd", "feats", "VO2uOVrjIr7ZAjkX"), spells: [MONSTROSITY_FORM_SPELL_ID] }, // Monstrous Inclinations
 ];
 
 // A spell granted by a feature is claimed with this key instead of an apparition key.
@@ -1551,7 +1567,7 @@ function getVesselSpells(actor) {
 function getVesselSpellForApparition(actor, apparitionFeat) {
     const uuid = parseApparitionVesselUuid(apparitionFeat);
     if (!uuid) return null;
-    return getVesselSpells(actor).find((spell) => (spell.sourceId ?? spell.uuid) === uuid) ?? null;
+    return getVesselSpells(actor).find((spell) => isSameSpellSource(spell.sourceId ?? spell.uuid, uuid)) ?? null;
 }
 
 function getPrimaryVesselLimit(actor, vesselCount) {
@@ -1592,7 +1608,7 @@ const AVATARS_MODULE_ID = "pf2e-avatars";
 const CUSTOM_APPARITION_AVATAR_FLAG = "vesselAvatarFormUuid";
 const LEGACY_CUSTOM_APPARITION_AVATAR_FLAG = "customApparitionAvatarUuid";
 const AVATAR_HOOK_WRAPPER_MARKER = "__pf2eDailiesApparitionFixAvatarHookWrapper";
-const AVATAR_SPELL_SOURCE_UUID = spellUuid("ckUOoqOM7Kg7VqxB");
+const AVATAR_SPELL_COMPENDIUM_ID = "ckUOoqOM7Kg7VqxB";
 let avatarsModuleExports = null;
 let avatarsHookInterceptorInstalled = false;
 
@@ -1605,6 +1621,7 @@ function getCustomAvatarFormUuid(apparition) {
 }
 
 async function loadAvatarsModuleExports() {
+    if (!isRuntimeSupported()) return null;
     if (avatarsModuleExports) return avatarsModuleExports;
     const avatarsModule = game.modules.get(AVATARS_MODULE_ID);
     if (!avatarsModule?.active) return null;
@@ -1614,11 +1631,26 @@ async function loadAvatarsModuleExports() {
     return avatarsModuleExports;
 }
 
+function getUuidId(uuid) {
+    return typeof uuid === "string" ? uuid.split(".").at(-1) : "";
+}
+
+function isSameSpellSource(left, right) {
+    if (left === right) return true;
+    const id = getUuidId(left);
+    return !!id && id === getUuidId(right);
+}
+
+function getAvatarFormUuidForSystem(uuid) {
+    if (isSf2e() && typeof uuid === "string") return uuid.replace(".pf2e-avatars.avatars.", ".pf2e-avatars.avatars-sf2e.");
+    return uuid;
+}
+
 function getAvatarFormForApparition(apparition, vesselUuid, forms) {
     if (!Array.isArray(forms)) return null;
-    const assignedUuid = getCustomAvatarFormUuid(apparition);
-    if (assignedUuid) return forms.find((form) => form?.value === assignedUuid) ?? null;
-    return forms.find((form) => form?.vesselSpell === vesselUuid) ?? null;
+    const assignedUuid = getAvatarFormUuidForSystem(getCustomAvatarFormUuid(apparition));
+    if (assignedUuid) return forms.find((form) => getAvatarFormUuidForSystem(form?.value) === assignedUuid) ?? null;
+    return forms.find((form) => getUuidId(form?.vesselSpell) === getUuidId(vesselUuid)) ?? null;
 }
 
 /**
@@ -1630,9 +1662,9 @@ function getAvatarFormForApparition(apparition, vesselUuid, forms) {
  * Vessel maps to an available form (the same fallback used by pf2e-avatars).
  */
 function getAvatarChoicesForActor(actor, forms) {
-    const availableForms = (Array.isArray(forms) ? forms : []).filter(
-        (form) => typeof form?.value === "string" && typeof form?.label === "string",
-    );
+    const availableForms = (Array.isArray(forms) ? forms : [])
+        .filter((form) => typeof form?.value === "string" && typeof form?.label === "string")
+        .map((form) => ({ ...form, value: getAvatarFormUuidForSystem(form.value) }));
     if (!actor || !availableForms.length) return [];
 
     const state = getPrimaryVesselState(actor);
@@ -1692,7 +1724,7 @@ function wrapAvatarsCreateChatMessageHandler(original) {
         // Follow pf2e-avatars' own guard conditions before choosing a branch.
         if (!isEnabled() || userId !== game.user.id) return original.call(this, chatMessage, info, userId);
         const itemUuid = chatMessage?.item?._stats?.compendiumSource;
-        if (itemUuid !== AVATAR_SPELL_SOURCE_UUID) return original.call(this, chatMessage, info, userId);
+        if (getUuidId(itemUuid) !== AVATAR_SPELL_COMPENDIUM_ID) return original.call(this, chatMessage, info, userId);
 
         const spellcaster = ChatMessage.getSpeakerActor(chatMessage?.speaker);
         if (!spellcaster || !isAnimistClass(spellcaster)) {
@@ -1732,6 +1764,7 @@ function wrapAvatarsCreateChatMessageHandler(original) {
  * its frozen API is attempted.
  */
 function installAvatarsHookInterceptor() {
+    if (!isRuntimeSupported()) return false;
     if (avatarsHookInterceptorInstalled) return true;
     if (!game.modules.get(AVATARS_MODULE_ID)?.active) return false;
     const originalOn = Hooks?.on;
@@ -1777,6 +1810,7 @@ function installAvatarsHookInterceptor() {
  * could not be installed. The wrapper itself is installed during `init`.
  */
 async function installAvatarsBridge() {
+    if (!isRuntimeSupported()) return;
     if (!game.modules.get(AVATARS_MODULE_ID)?.active) return;
     try {
         await loadAvatarsModuleExports();
@@ -2069,7 +2103,7 @@ async function syncCurrentPrimaryState(actor) {
  * It does not hook pf2e-dailies internals.
  */
 Hooks.on("pf2e.restForTheNight", (actor) => {
-    if (!isEnabled() || game.system.id !== "pf2e" || !actorCanModify(actor)) return;
+    if (!isEnabled() || !actorCanModify(actor)) return;
 
     void (async () => {
         try {
@@ -2501,7 +2535,7 @@ function getBondedApparitionFeats(actor, { exclude = null } = {}) {
 function findEntrySpellBySource(entry, uuid, identifierCheck) {
     for (const spell of entry.spells.values()) {
         const managed = identifierCheck(spell.flags) || getSpellApparitionSources(spell).length > 0;
-        if (managed && spell.sourceId === uuid) return spell;
+        if (managed && isSameSpellSource(spell.sourceId, uuid)) return spell;
     }
     return null;
 }
@@ -2540,7 +2574,7 @@ async function removeApparition(actor, apparition, options = {}) {
 
 async function removeApparitionNow(actor, apparition, { silent = false, preserveFamiliar = false } = {}) {
     const result = { removed: [], updated: [] };
-    if (!isEnabled() || game.system.id !== "pf2e") {
+    if (!isEnabled()) {
         ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.ModuleDisabled`));
         return result;
     }
@@ -2628,14 +2662,18 @@ async function removeApparitionNow(actor, apparition, { silent = false, preserve
 
                 // Untracked ("legacy") spell: only handle it if it's actually
                 // one of this apparition's own spells...
-                if (!spell.sourceId || !targetUuids.has(spell.sourceId)) continue;
+                if (!spell.sourceId || ![...targetUuids].some((uuid) => isSameSpellSource(uuid, spell.sourceId))) continue;
 
                 // ...and backfill its real provenance from every other
                 // currently-bonded apparition, so a spell shared with one of
                 // them survives (and is correctly tracked from now on) instead
                 // of being deleted out from under it.
                 const remaining = otherApparitions
-                    .filter((other) => (isVessel ? other.vesselUuid === spell.sourceId : other.spellUuids.has(spell.sourceId)))
+                    .filter((other) =>
+                        isVessel
+                            ? isSameSpellSource(other.vesselUuid, spell.sourceId)
+                            : [...other.spellUuids].some((uuid) => isSameSpellSource(uuid, spell.sourceId)),
+                    )
                     .map((other) => other.key);
                 finishRemoval(spell, remaining);
             }
@@ -2719,7 +2757,7 @@ function hasSupremeSlot(actor) {
  */
 async function syncFeatureSpells(actor) {
     const result = { added: 0, removed: 0 };
-    if (!isEnabled() || game.system.id !== "pf2e" || !actor || !actorCanModify(actor) || featureSyncActors.has(actor.id)) return result;
+    if (!isEnabled() || !actor || !actorCanModify(actor) || featureSyncActors.has(actor.id)) return result;
 
     featureSyncActors.add(actor.id);
     try {
@@ -2752,7 +2790,8 @@ async function syncFeatureSpells(actor) {
             const toBuild = [];
             for (const definition of presentDefinitions) {
                 const claim = featureClaimKey(definition);
-                for (const uuid of definition.spells) {
+                for (const spellId of definition.spells) {
+                    const uuid = getSpellUuid(spellId);
                     const existing = findEntrySpellBySource(entry, uuid, hasApparitionIdentifier);
                     if (!existing) {
                         toBuild.push({
@@ -2843,7 +2882,7 @@ function apparitionStillGrantsAnything(actor, apparitionItem) {
         for (const spell of entry.spells.values()) {
             const sources = getSpellApparitionSources(spell);
             if (sources.includes(key)) return true;
-            if (!sources.length && spell.sourceId && targetUuids.has(spell.sourceId)) return true;
+            if (!sources.length && spell.sourceId && [...targetUuids].some((uuid) => isSameSpellSource(uuid, spell.sourceId))) return true;
         }
         return false;
     };
@@ -3053,7 +3092,7 @@ async function addApparition(actor, apparition, options = {}) {
 
 async function addApparitionNow(actor, apparition, { silent = false, autoPrimary = true } = {}) {
     const result = { created: [], updated: [] };
-    if (!isEnabled() || game.system.id !== "pf2e") {
+    if (!isEnabled()) {
         ui.notifications.warn(game.i18n.localize(`${MODULE_ID}.Notify.ModuleDisabled`));
         return result;
     }
@@ -3201,7 +3240,7 @@ async function addApparitionNow(actor, apparition, { silent = false, autoPrimary
                 toCreate.push({
                     name: displayName,
                     type: "lore",
-                    img: "systems/pf2e/icons/default-icons/lore.svg",
+                    img: getDefaultIconPath("lore"),
                     system: { proficient: { value: loreRank } },
                     flags: { [MODULE_ID]: { apparitions: [key] } },
                 });
@@ -3262,9 +3301,9 @@ function collectCurrentGrantKeys(actor, { sourceId = null, loreName = null, vess
     const normalized = loreName ? normalizeLoreName(loreName) : null;
     return getActiveApparitionFeats(actor)
         .filter((feat) => {
-            if (vessel) return parseApparitionVesselUuid(feat) === sourceId;
+            if (vessel) return isSameSpellSource(parseApparitionVesselUuid(feat), sourceId);
             if (normalized) return parseApparitionLores(feat).some((name) => normalizeLoreName(name) === normalized);
-            return parseApparitionSpellUuids(feat).includes(sourceId);
+            return parseApparitionSpellUuids(feat).some((uuid) => isSameSpellSource(uuid, sourceId));
         })
         .map((feat) => getApparitionKey(feat))
         .filter(Boolean);
@@ -3275,7 +3314,7 @@ function collectCurrentGrantKeys(actor, { sourceId = null, loreName = null, vess
 /* -------------------------------------------- */
 
 function isDailiesActive() {
-    return !!game.modules.get(DAILIES_ID)?.active;
+    return isRuntimeSupported() && !!game.modules.get(DAILIES_ID)?.active;
 }
 
 /**
@@ -3668,7 +3707,7 @@ async function ensureArchetypeEntryNow(actor) {
 }
 
 async function migrateAnimistRules() {
-    if (!isEnabled() || game.system.id !== "pf2e") return;
+    if (!isEnabled()) return;
     for (const actor of game.actors ?? []) {
         if (actor.type !== "character" || !actorCanModify(actor)) continue;
         const mode = getAnimistCastingMode(actor);
@@ -3881,6 +3920,7 @@ export {
     formatLocalized,
     getFilePickerClass,
     getCustomAvatarFormUuid,
+    getAvatarFormUuidForSystem,
     loadAvatarsModuleExports,
     LEGACY_CUSTOM_APPARITION_AVATAR_FLAG,
 };

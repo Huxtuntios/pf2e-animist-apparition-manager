@@ -36,10 +36,11 @@ import {
     notifyOperationFailed,
 } from "./apparition-fix.mjs";
 
+import { getFeatPackIds, getSystemFlagNamespace } from "./system-compat.mjs";
+
 import { withTimeout } from "./manager-data.mjs";
 
 // Packs searched for replacement feats (world feats are always included).
-const FEAT_PACK_IDS = ["pf2e.feats-srd", "pf2e-anachronism.feats"];
 
 // The Lores wandering feats ask for: display names, and the keys an apparition's
 // Lore name is recognised by (English and the Russian translation's wording).
@@ -119,7 +120,7 @@ function loadPackWanderingFeats() {
     const request = (async () => {
         const failed = [];
         const groups = await Promise.all(
-            FEAT_PACK_IDS.map(async (packId) => {
+            getFeatPackIds().map(async (packId) => {
                 const pack = game.packs.get(packId);
                 if (!pack) return [];
                 try {
@@ -503,23 +504,24 @@ async function replaceWanderingFeat(actor, featId, uuid) {
         foundry.utils.setProperty(source, "system.level.taken", original.system.level.taken);
 
         // Whatever granted the old feat (if anything) grants the new one.
-        const parent = actor.items.get(original.flags?.pf2e?.grantedBy?.id);
-        if (parent) foundry.utils.setProperty(source, "flags.pf2e.grantedBy", { id: parent.id, onDelete: "cascade" });
+        const systemFlag = getSystemFlagNamespace();
+        const parent = actor.items.get(original.flags?.[systemFlag]?.grantedBy?.id);
+        if (parent) foundry.utils.setProperty(source, `flags.${systemFlag}.grantedBy`, { id: parent.id, onDelete: "cascade" });
 
         const [created] = await actor.createEmbeddedDocuments("Item", [source]);
         await actor.deleteEmbeddedDocuments("Item", [original.id]);
 
         if (parent) {
             const sluggify = game.pf2e?.system?.sluggify;
-            const grants = parent.flags?.pf2e?.itemGrants ?? {};
+            const grants = parent.flags?.[systemFlag]?.itemGrants ?? {};
             for (const [slug, grant] of Object.entries(grants)) {
-                if (grant?.id === original.id) await parent.unsetFlag("pf2e", `itemGrants.${slug}`);
+                if (grant?.id === original.id) await parent.unsetFlag(systemFlag, `itemGrants.${slug}`);
             }
             if (typeof sluggify === "function") {
                 const base = sluggify(created.name, { camel: "dromedary" });
                 let slug = base;
                 for (let n = 2; grants[slug] && grants[slug].id !== original.id; n++) slug = `${base}${n}`;
-                await parent.setFlag("pf2e", `itemGrants.${slug}`, { id: created.id, onDelete: "detach" });
+                await parent.setFlag(systemFlag, `itemGrants.${slug}`, { id: created.id, onDelete: "detach" });
             }
         }
 

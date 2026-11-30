@@ -45,6 +45,7 @@
       "NoSlotsAvailable": "Не осталось свободных ячеек для сотворения «{spell}».",
       "RankNoLongerAvailable": "Ячейка ранга {rank} для «{spell}» больше не доступна.",
       "ModuleDisabled": "Менеджер явлений анимиста отключён в настройках этого мира.",
+      "AnachronismRequired": "Для SF2e необходим официальный модуль Pathfinder Anachronism (pf2e-anachronism): установите и активируйте его.",
       "ApparitionNotFound": "Не удалось определить это явление как предмет-способность (feat).",
       "ApparitionAdded": "Явление «{apparition}» привязано: его заклинания (явления и/или Сосуда) добавлены.",
       "ApparitionAlreadyPresent": "Заклинания явления «{apparition}» уже присутствовали — добавлять нечего.",
